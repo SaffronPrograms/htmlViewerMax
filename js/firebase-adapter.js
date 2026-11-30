@@ -40,10 +40,10 @@
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
     }
     if (code === 'auth/popup-blocked') {
-      return new Error('Your browser blocked the Google sign-in popup. Allow popups for this site and try again.');
+
     }
     if (code === 'auth/popup-closed-by-user') {
-      return new Error('Google sign-in was closed before it finished.');
+
     }
     if (code === 'database/permission-denied') {
       return new Error('Firebase denied the request. Publish the anonymous-auth rules from database.rules.json.');
