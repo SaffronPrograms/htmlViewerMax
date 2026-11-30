@@ -499,15 +499,15 @@
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>Chat</h2></div>
     <div id="banNote" class="group" hidden><h3>You are banned from chat</h3><div id="banNoteText"></div></div>
     <div id="chatJoin" class="group">
-      <h3>Pick a username</h3>
-      <input type="text" id="nameInput" maxlength="20" spellcheck="false" autocomplete="off" placeholder="Username (up to 20 characters)">
-      <button class="btn" id="joinBtn" type="button">Join chat</button>
+      <h3>Sign in to chat</h3>
+      <div class="hint">Use your Google account. Your Google profile name and email will identify your messages.</div>
+      <button class="btn" id="joinBtn" type="button">Continue with Google</button>
       <div class="hint" id="joinMsg"></div>
     </div>
     <div id="chatRoom" hidden>
       <div class="chatbar">
         <span id="chatState">Connecting</span>
-        <span>You are <b id="chatAs"></b> <button class="btn" id="renameBtn" type="button" style="display:inline-block">Change name</button></span>
+        <span>Signed in as <b id="chatAs"></b> <button class="btn" id="signOutBtn" type="button" style="display:inline-block">Sign out</button></span>
       </div>
       <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter by name, email or message">
       <div class="hint" id="filterNote" hidden></div>
@@ -527,7 +527,7 @@
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>Data Management</h2></div>
     <div class="group">
       <h3>Backup file</h3>
-      <div class="hint" style="margin: 0 0 4px;">Export and Import save and restore the localStorage and IndexedDB data for every page opened from this viewer. Clear erases that data from this device. Menu settings (theme, chat username) are left alone.</div>
+      <div class="hint" style="margin: 0 0 4px;">Export and Import save and restore the localStorage and IndexedDB data for every page opened from this viewer. Clear erases that data from this device. Menu settings (theme) are left alone.</div>
       <button class="btn" id="exportBtn" type="button">Export</button>
       <button class="btn" id="importBtn" type="button">Import</button>
       <input type="file" id="importInput" accept=".json,application/json" hidden>
@@ -654,7 +654,7 @@
   }
 
   /* ---------- account (the Google email and role come from the server) ---------- */
-  var me = { email: '', role: 'user' };
+  var me = { email: '', name: '', photoURL: '', role: 'user', signedIn: false, loaded: false };
   function isStaff() { return me.role === 'owner' || me.role === 'moderator'; }
   function applyRole() {
     $('staffBtn').hidden = !isStaff();
@@ -662,9 +662,9 @@
     $('modGroup').hidden = me.role !== 'owner';
     $('featAdmin').hidden = !isStaff();
     syncImgBtn();
-    $('acct').textContent = me.email
-      ? 'Signed in as ' + me.email + (me.role !== 'user' ? ' (' + me.role + ')' : '')
-      : 'Browser ID + username — no account sign-in.';
+    $('acct').textContent = me.signedIn
+      ? 'Signed in with Google as ' + me.email
+      : 'Not signed in — Google sign-in required for chat.';
     if (!isStaff()) featReset();
     renderLists();
     renderMsgs();
@@ -673,7 +673,16 @@
   }
   function refreshMe() {
     return call('getMe').then(function (m) {
-      if (m.email !== me.email || m.role !== me.role) { me = { email: m.email || '', role: m.role || 'user' }; applyRole(); }
+      me = {
+        email: m.email || '',
+        name: m.name || '',
+        photoURL: m.photoURL || '',
+        role: m.role || 'user',
+        signedIn: !!m.signedIn,
+        loaded: true
+      };
+      applyRole();
+      if (view === 'chat') chatEnter();
     }).catch(function () { /* the sidebar may be closed; staff tools stay hidden */ });
   }
 
@@ -2230,14 +2239,7 @@
   }
 
   function joinNote() {
-    if (CFG.localOnly) {
-      return 'Local chat: messages are saved in this browser only. Other visitors and devices cannot see them.';
-    }
-    var c = CFG.chat || {}, t = 'Everyone who runs this site shares one room.';
-    t += ' Your browser uses a random local ID paired with your username; it is not a Google account or hardware fingerprint.';
-    t += c.saved ? ' Messages are stored in the connected chat spreadsheet.' : ' Old messages may disappear after a few hours.';
-    if (IMG.on) t += IMG.durable ? ' Pictures (PNG, JPEG, GIF) are saved in the connected image store.' : ' Pictures are kept temporarily.';
-    return t;
+    return 'Everyone shares one chat room. Sign in with Google to send messages and pictures.';
   }
   function showJoinNote(text, isError) {
     $('joinMsg').textContent = text;
@@ -2245,34 +2247,45 @@
   }
 
   function chatEnter() {
-    chat.user = cleanName(store.get(KEY.user));
+    chat.user = me.signedIn ? cleanName(me.name || (me.email || '').split('@')[0]) : '';
     $('chatJoin').hidden = !!chat.user;
     $('chatRoom').hidden = !chat.user;
     closeStickers();
-    refreshMe();
     if (chat.user) {
       $('chatAs').textContent = chat.user;
       $('chatFilter').value = '';
       chat.q = ''; chat.editing = 0; chat.first = true; chat.active = Date.now();
       $('filterNote').hidden = true;
-      renderMsgs();   // show what is already known straight away, then catch up
+      renderMsgs();
       pollChat();
       $('msgInput').focus();
     } else {
+      clearTimeout(chat.timer);
       showJoinNote(joinNote(), false);
-      $('nameInput').focus();
     }
   }
   function join() {
-    var name = cleanName($('nameInput').value);
-    if (!name) { showJoinNote('Type a username to join.', true); return; }
-    store.set(KEY.user, name);
-    $('nameInput').value = '';
-    chatEnter();
+    var button = $('joinBtn');
+    button.disabled = true;
+    showJoinNote('Opening Google sign-in...', false);
+    call('signInWithGoogle').then(function () {
+      return refreshMe();
+    }).then(function () {
+      if (!me.signedIn) throw new Error('Google sign-in did not finish. Please try again.');
+      setStatus('signed in as ' + me.email);
+    }).catch(function (err) {
+      showJoinNote((err && err.message) || String(err), true);
+      fail(err);
+    }).then(function () {
+      button.disabled = false;
+    });
   }
   $('joinBtn').addEventListener('click', join);
-  $('nameInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') join(); });
-  $('renameBtn').addEventListener('click', function () { store.del(KEY.user); chatEnter(); });
+  $('signOutBtn').addEventListener('click', function () {
+    call('signOut').then(refreshMe).then(function () {
+      setStatus('signed out');
+    }).catch(fail);
+  });
 
   function chatState(ok, text) {
     var s = $('chatState');
@@ -3111,7 +3124,7 @@
     var g = currentGame();
     lastGame = g;
     try {
-      var res = await call('ping', g, cleanName(store.get(KEY.user)), usig);
+      var res = await call('ping', g, cleanName(me.name), usig);
       renderOnline(res.online || []);
       if (res.updates) setUpdates({ usig: res.usig, updates: res.updates });
       if (res.role && res.role !== me.role) refreshMe();
