@@ -28,6 +28,19 @@
         "b64": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 410000" },
         "$other": { ".validate": false }
       }
+    },
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        "$connectionId": {
+          ".validate": "newData.hasChildren(['name', 'game', 'lastChanged'])",
+          "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+          "game": { ".validate": "newData.isString() && newData.val().length <= 80" },
+          "lastChanged": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        }
+      }
     }
   }
 }
