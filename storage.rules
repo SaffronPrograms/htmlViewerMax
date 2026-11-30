@@ -1,0 +1,16 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /chat-images/{imageId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && resource == null
+        && request.resource.size <= 300000
+        && request.resource.contentType.matches('image/(png|jpeg|gif)')
+        && request.resource.metadata.uid == request.auth.uid;
+      allow update: if false;
+      allow delete: if request.auth != null
+        && resource.metadata.uid == request.auth.uid;
+    }
+  }
+}
