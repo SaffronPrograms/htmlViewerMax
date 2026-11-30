@@ -614,7 +614,8 @@
 <script src="js/site-config.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/local-api.js"></script>
-<script src="js/firebase-adapter.js"></script>
+<script src="js/firebase-adapter.js?v=20261130-claimname-3"></script>
+<script>document.currentScript.previousElementSibling.dataset.loaded = "true";</script>
 <script>
 (function () {
   'use strict';
@@ -654,7 +655,12 @@
       try {
         var api = window.HV_API;
         if (!api || typeof api[fn] !== 'function') {
-          throw new Error('This feature is not available in the GitHub Pages edition.');
+          var adapterScript = document.querySelector('script[src*="firebase-adapter.js"]');
+          var loaded = adapterScript && adapterScript.dataset.loaded === 'true';
+          throw new Error(
+            'The Firebase chat adapter did not load the "' + fn + '" function. ' +
+            'Reload the page. If this keeps happening, check that js/firebase-adapter.js is loading from GitHub Pages.'
+          );
         }
         resolve(api[fn].apply(api, args));
       } catch (err) {
