@@ -9,12 +9,14 @@
   var CONFIG = window.HV_FIREBASE_CONFIG || {};
   var CHAT_PATH = 'chatMessages';
   var IMAGE_PATH = 'chatImages';
+  var PRESENCE_PATH = 'presence';
   var CHAT_MAX = 60;
   var CHAT_PAGE = 40;
   var IMAGE_MAX_BYTES = 300000;
   var IMAGE_ID_RE = /^[a-z0-9]{10,16}$/i;
   var contextPromise = null;
   var serverOffsetPromise = null;
+  var presenceSession = null;
 
   function cleanText(value, max) {
     return String(value || '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
@@ -38,12 +40,6 @@
     }
     if (code === 'auth/unauthorized-domain') {
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
-    }
-    if (code === 'auth/popup-blocked') {
-
-    }
-    if (code === 'auth/popup-closed-by-user') {
-
     }
     if (code === 'database/permission-denied') {
       return new Error('Firebase denied the request. Publish the anonymous-auth rules from database.rules.json.');
@@ -118,6 +114,108 @@
       role: 'user',
       signedIn: !!user
     };
+  }
+
+  // Each tab owns a separate presence connection. Firebase removes that connection
+  // automatically after the tab/browser loses its database connection.
+  function updatePresence(ctx, game, name) {
+    var user = authenticatedUser(ctx);
+    name = cleanText(name, 20);
+    game = cleanText(game, 80);
+    if (!name) return Promise.resolve();
+
+    var session = presenceSession;
+    if (!session || session.uid !== user.uid) {
+      var connectionRef = ctx.db.ref('.info/connected');
+      var presenceRef = ctx.db.ref(PRESENCE_PATH + '/' + user.uid).push();
+      session = {
+        uid: user.uid,
+        ref: presenceRef,
+        name: name,
+        game: game,
+        connected: false,
+        readyDone: false,
+        readyResolve: null,
+        ready: null,
+        listener: null
+      };
+      session.ready = new Promise(function (resolve) {
+        session.readyResolve = resolve;
+      });
+      presenceSession = session;
+
+      session.listener = connectionRef.on('value', function (snapshot) {
+        if (snapshot.val() !== true) {
+          session.connected = false;
+          if (!session.readyDone) {
+            session.readyDone = true;
+            session.readyResolve();
+          }
+          return;
+        }
+        if (session.connected) return;
+        session.connected = true;
+        session.ref.onDisconnect().remove().then(function () {
+          return session.ref.set({
+            name: session.name,
+            game: session.game,
+            lastChanged: firebase.database.ServerValue.TIMESTAMP
+          });
+        }).then(function () {
+          if (!session.readyDone) {
+            session.readyDone = true;
+            session.readyResolve();
+          }
+        }).catch(function (err) {
+          console.warn('Could not publish online presence:', err);
+          if (!session.readyDone) {
+            session.readyDone = true;
+            session.readyResolve();
+          }
+        });
+      }, function (err) {
+        console.warn('Could not monitor Firebase connection:', err);
+        if (!session.readyDone) {
+          session.readyDone = true;
+          session.readyResolve();
+        }
+      });
+    }
+
+    var changed = session.name !== name || session.game !== game;
+    session.name = name;
+    session.game = game;
+    if (session.connected && changed) {
+      return session.ref.update({
+        name: name,
+        game: game,
+        lastChanged: firebase.database.ServerValue.TIMESTAMP
+      }).catch(function (err) {
+        console.warn('Could not update online presence:', err);
+      });
+    }
+    return session.ready;
+  }
+
+  function readPresence(snapshot) {
+    var byUser = {};
+    snapshot.forEach(function (userSnapshot) {
+      var latest = null;
+      userSnapshot.forEach(function (connectionSnapshot) {
+        var value = connectionSnapshot.val() || {};
+        var name = cleanText(value.name, 20);
+        if (!name) return;
+        var time = Number(value.lastChanged) || 0;
+        if (!latest || time >= latest.time) {
+          latest = { name: name, game: cleanText(value.game, 80), time: time };
+        }
+      });
+      if (latest) {
+        byUser[userSnapshot.key] = { n: latest.name, e: '', g: latest.game, r: '' };
+      }
+    });
+    return Object.keys(byUser).map(function (uid) { return byUser[uid]; })
+      .sort(function (a, b) { return a.n.toLowerCase().localeCompare(b.n.toLowerCase()); });
   }
 
   function serverTime(db) {
@@ -210,6 +308,23 @@
 
   api.getMe = function () {
     return run(function (ctx) { return profileOf(ctx.auth.currentUser); });
+  };
+
+  var localPing = api.ping;
+  api.ping = function (game, name, knownUpdateSig) {
+    return run(function (ctx) {
+      return updatePresence(ctx, game, name).then(function () {
+        return ctx.db.ref(PRESENCE_PATH).once('value');
+      }).then(function (snapshot) {
+        var result = typeof localPing === 'function'
+          ? localPing.call(api, game, name, knownUpdateSig)
+          : {};
+        result = result && typeof result === 'object' ? result : {};
+        result.online = readPresence(snapshot);
+        result.role = 'user';
+        return result;
+      });
+    });
   };
 
   api.getChat = function (signature) {
