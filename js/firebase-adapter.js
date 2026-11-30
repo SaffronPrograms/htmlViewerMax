@@ -209,24 +209,33 @@
   };
 
   api.signInWithGoogle = function () {
-    return run(function (ctx) {
+    // Start the popup synchronously from the button click to avoid browser popup blockers.
+    try {
+      var issue = configError();
+      if (issue) throw issue;
+      if (!window.firebase) throw new Error('The Firebase SDK did not load. Reload the page and try again.');
+      var app = firebase.apps.length ? firebase.app() : firebase.initializeApp(CONFIG);
+      var auth = app.auth();
       var provider = new firebase.auth.GoogleAuthProvider();
       provider.addScope('profile');
       provider.addScope('email');
       provider.setCustomParameters({ prompt: 'select_account' });
 
-      var current = ctx.auth.currentUser;
+      var current = auth.currentUser;
       var signIn = current && current.isAnonymous
         ? current.linkWithPopup(provider).catch(function (err) {
             if (err && err.code === 'auth/credential-already-in-use') {
-              return ctx.auth.signInWithPopup(provider);
+              return auth.signInWithPopup(provider);
             }
             throw err;
           })
-        : ctx.auth.signInWithPopup(provider);
+        : auth.signInWithPopup(provider);
 
-      return signIn.then(function (credential) { return profileOf(credential.user); });
-    });
+      return signIn.then(function (credential) { return profileOf(credential.user); })
+        .catch(function (err) { throw friendlyError(err); });
+    } catch (err) {
+      return Promise.reject(friendlyError(err));
+    }
   };
 
   api.signOut = function () {
