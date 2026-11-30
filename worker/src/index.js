@@ -228,6 +228,14 @@ async function getImages(env, body) {
 
 export default {
   async fetch(request, env) {
+    env = Object.assign({}, env, {
+      CHAT_STORE_URL: "https://script.google.com/macros/s/AKfycbwddxHtRUuarXyhILICLGcwkJ8XNqY7lZbk7xkt-aQRJbTGk2VKkvO6B2WRUtysKrQQXQ/exec",
+      IMAGE_STORE_URL: "https://script.google.com/macros/s/AKfycbx7CKVpJ0DDirXrh2rociLD1Yoz31iiKGv__c1OdSeGkNtSqrsFlMCyR_DtQXEivZHb/exec",
+      CHAT_STORE_SECRET: "6767",
+      IMAGE_STORE_SECRET: "6767",
+      ALLOWED_ORIGINS: "https://SaffronPrograms.github.io"
+    });
+
     const origin = request.headers.get("Origin") || "";
     const allowed = originAllowed(origin, env);
 
