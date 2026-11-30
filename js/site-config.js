@@ -168,7 +168,7 @@ window.HV_CONFIG = {
     {
       "id": 2,
       "t": 1794960000000,
-      "text": "Chat has a filter box and shows emails. Moderators can edit messages and delete messages."
+      "text": "Chat has a filter box and shows emails. Moderators can edit and delete messages."
     },
     {
       "id": 1,
@@ -177,16 +177,16 @@ window.HV_CONFIG = {
     }
   ],
   "images": {
-    "on": false,
+    "on": true,
     "staffOnly": false,
-    "max": 0,
-    "gap": 0,
-    "durable": false
+    "max": 300000,
+    "gap": 3400,
+    "durable": true
   },
   "chat": {
     "emailMode": "none",
-    "saved": false,
+    "saved": true,
     "page": 40
   },
-  "localOnly": true
+  "localOnly": false
 };
