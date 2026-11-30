@@ -25,7 +25,7 @@ After saving the config and rules, reload the GitHub Pages site and open the cha
 - Signed-in anonymous users can read chat history and pictures. Rules prevent users from modifying other users' messages or deleting other users' pictures.
 - Existing history in the old Apps Script spreadsheet is **not automatically copied**. The Firebase chat starts empty unless those messages are migrated separately.
 - Staff moderation and account-based roles remain disabled in this GitHub Pages adapter.
-- The old Cloudflare Worker is no longer used by the menu.
+- The old Cloudflare Worker and Apps Script endpoints are retired. Disable the deployed Worker and old Apps Script web apps in their respective consoles. The old source was committed to repository history, so rotate any credentials those services used; deleting the current files does not erase past commits.
 
 ## Local development
 
