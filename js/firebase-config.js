@@ -1,13 +1,13 @@
 /*
- * Paste the exact firebaseConfig object from Firebase Console > Project settings
- * > Your apps > SDK setup and configuration > Config.
- * Realtime Database is the only data service required by this chat.
+ * Firebase Web App configuration for HTML Viewer.
+ * databaseURL will be filled in after the Realtime Database is created.
  */
 window.HV_FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  apiKey: "AIzaSyCZrLWJq_tNZZQEzJq7q344EFm6WIOHzQI",
+  authDomain: "chatroom-b558b.firebaseapp.com",
   databaseURL: "YOUR_DATABASE_URL",
-  projectId: "YOUR_PROJECT_ID",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  projectId: "chatroom-b558b",
+  messagingSenderId: "978167491288",
+  appId: "1:978167491288:web:c53ce52adfae5cc3c285ad",
+  measurementId: "G-H9XSM5XHCB"
 };
