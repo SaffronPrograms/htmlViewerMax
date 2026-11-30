@@ -109,7 +109,6 @@
       }
 
       function openPage(file, label) {
-        // Open directly in the click handler so the browser does not block the tab.
         var tab = window.open(file, '_blank');
         if (!tab) {
           setStatus('Pop-up blocked. Allow pop-ups for this site and try again.', true);
