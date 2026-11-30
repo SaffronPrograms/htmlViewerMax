@@ -377,16 +377,14 @@
           if (!res.ok) throw new Error(host + ' answered HTTP ' + res.status + (host.indexOf('jsdelivr') >= 0 ? ' (jsDelivr skips files over about 20 mb)' : ''));
 
           var total = Number(res.headers.get('Content-Length')) || 0;
-          step('connected to ' + host + (total ? ': ' + mb(total) : ''));
-
-          var reader = res.body.getReader();
+                    var reader = res.body.getReader();
           var parts = [], got = 0, lastTenth = 0, lastMark = 0;
           while (true) {
             var r = await reader.read();
             if (r.done) break;
             parts.push(r.value);
             got += r.value.length;
-            if (total && got > total) total = 0;   // size header described the compressed file; stop trusting it
+            if (total && got > total) total = 0;
             if (total) {
               var tenth = Math.floor(got / total * 10);
               if (tenth > lastTenth) { lastTenth = tenth; step(progressLine(got, total)); }
