@@ -69,8 +69,13 @@
           settled = true;
           if (unsubscribe) unsubscribe();
           if (err) { reject(err); return; }
-          if (auth.currentUser) { resolve({ auth: auth, db: db }); return; }
-          auth.signInAnonymously().then(function () {
+          var current = auth.currentUser;
+          var session = current && current.isAnonymous
+            ? Promise.resolve()
+            : (current ? auth.signOut() : Promise.resolve()).then(function () {
+                return auth.signInAnonymously();
+              });
+          session.then(function () {
             resolve({ auth: auth, db: db });
           }).catch(reject);
         }
