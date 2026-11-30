@@ -19,7 +19,7 @@ After enabling Google sign-in and publishing the rules, reload the GitHub Pages 
 ### Data and security notes
 
 - Firebase web-app config values are public by design; Realtime Database Security Rules protect the data. Never put service-account keys or Admin SDK credentials in this repository.
-- The database rules require a verified Google identity, limit chat reads to the latest 60 messages per query, and allow authenticated users to add new messages only.
+- The database rules require a verified Google identity, limit chat reads to the latest 60 messages per query, and allow authenticated users to add new messages only. Google email addresses are not written into public chat messages; only the Google profile display name is shown.
 - Chat pictures are compressed in the browser, limited to approximately 300 KB, and stored as Base64 in Realtime Database. They do not use Firebase Storage.
 - Existing anonymous sessions are upgraded to Google sign-in when possible. If the Google account is already linked to another Firebase account, the adapter signs into that account instead.
 - Existing history in the old Apps Script spreadsheet is **not automatically copied**. The Firebase chat history remains in the Realtime Database.
