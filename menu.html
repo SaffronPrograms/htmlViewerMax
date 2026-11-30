@@ -510,7 +510,7 @@
         <span id="chatState">Connecting</span>
         <span>Chat name: <b id="chatAs"></b></span>
       </div>
-      <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter by name, email or message">
+      <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter by name or message">
       <div class="hint" id="filterNote" hidden></div>
       <div id="msgs" aria-live="polite" style="margin-top: 10px;"></div>
       <div id="stickerPanel" class="stickers" hidden></div>
@@ -623,7 +623,7 @@
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } }
   };
-  // Remove the old manually entered username; Google profile names now identify chat users.
+  // The display name is chosen locally by the visitor.
   store.del('hvm:username');
   var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -656,7 +656,7 @@
     });
   }
 
-  /* ---------- account (the Google email and role come from the server) ---------- */
+  /* ---------- account and role ---------- */
   var me = { email: '', name: '', photoURL: '', role: 'user', signedIn: false, loaded: false };
   function isStaff() { return me.role === 'owner' || me.role === 'moderator'; }
   function applyRole() {
