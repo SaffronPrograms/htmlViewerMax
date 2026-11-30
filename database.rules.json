@@ -34,8 +34,9 @@
       "$uid": {
         ".write": "auth != null && auth.uid === $uid",
         "$connectionId": {
-          ".validate": "newData.hasChildren(['name', 'game', 'lastChanged'])",
+          ".validate": "newData.hasChildren(['name', 'nameKey', 'game', 'lastChanged']) && root.child('chatNames').child(newData.child('nameKey').val()).child('uid').val() === auth.uid && root.child('chatNames').child(newData.child('nameKey').val()).child('name').val() === newData.child('name').val()",
           "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+          "nameKey": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200" },
           "game": { ".validate": "newData.isString() && newData.val().length <= 80" },
           "lastChanged": { ".validate": "newData.isNumber()" },
           "$other": { ".validate": false }
