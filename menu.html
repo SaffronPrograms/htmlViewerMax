@@ -508,7 +508,14 @@
     <div id="chatRoom" hidden>
       <div class="chatbar">
         <span id="chatState">Connecting</span>
-        <span>Chat name: <b id="chatAs"></b></span>
+        <span>Chat name: <b id="chatAs"></b> <button class="btn" id="renameToggleBtn" type="button">Change name</button></span>
+      </div>
+      <div class="group" id="renameBox" hidden>
+        <h3>Change chat name</h3>
+        <input type="text" id="renameInput" maxlength="20" autocomplete="nickname" placeholder="New chat name">
+        <button class="btn" id="renameSaveBtn" type="button">Save name</button>
+        <button class="btn" id="renameCancelBtn" type="button">Cancel</button>
+        <div class="hint" id="renameMsg"></div>
       </div>
       <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter by name or message">
       <div class="hint" id="filterNote" hidden></div>
@@ -2249,21 +2256,49 @@
     $('joinMsg').style.color = isError ? 'var(--err)' : '';
   }
 
+  var claimedChatName = '';
+  var restoringChatName = null;
   function chatEnter() {
-    chat.user = me.signedIn ? cleanName(localStorage.getItem('hvm:chat-name') || '') : '';
+    var savedName = me.signedIn ? cleanName(store.get('hvm:chat-name') || '') : '';
+    if (savedName && claimedChatName.toLowerCase() !== savedName.toLowerCase()) {
+      chat.user = '';
+      $('chatJoin').hidden = false;
+      $('chatRoom').hidden = true;
+      $('chatName').value = savedName;
+      closeStickers();
+      showJoinNote('Checking your chat name...', false);
+      if (!restoringChatName) {
+        restoringChatName = call('claimChatName', savedName, '').then(function () {
+          claimedChatName = savedName;
+        }).then(function () {
+          restoringChatName = null;
+          chatEnter();
+        }).catch(function (err) {
+          restoringChatName = null;
+          store.del('hvm:chat-name');
+          $('chatName').value = savedName;
+          showJoinNote((err && err.message) || String(err), true);
+        });
+      }
+      return;
+    }
+
+    chat.user = savedName;
     $('chatJoin').hidden = !!chat.user;
     $('chatRoom').hidden = !chat.user;
     closeStickers();
     if (chat.user) {
       $('chatAs').textContent = chat.user;
+      $('renameInput').value = chat.user;
+      $('renameBox').hidden = true;
       $('chatFilter').value = '';
       chat.q = ''; chat.editing = 0; chat.first = true; chat.active = Date.now();
       $('filterNote').hidden = true;
       renderMsgs();
       pollChat();
-      $('msgInput').focus();
     } else {
       clearTimeout(chat.timer);
+      $('chatName').value = store.get('hvm:chat-name') || '';
       showJoinNote(joinNote(), false);
     }
   }
@@ -2276,15 +2311,17 @@
       return;
     }
     button.disabled = true;
-    showJoinNote('Joining chat...', false);
-    try {
-      localStorage.setItem('hvm:chat-name', name);
-    } catch (err) {
-      showJoinNote('Your browser blocked local storage. Allow site data and try again.', true);
-      button.disabled = false;
-      return;
-    }
-    refreshMe().then(function () {
+    showJoinNote('Checking name availability...', false);
+    var previousName = cleanName(store.get('hvm:chat-name') || '');
+    call('claimChatName', name, previousName).then(function () {
+      try {
+        localStorage.setItem('hvm:chat-name', name);
+      } catch (err) {
+        throw new Error('Your browser blocked local storage. Allow site data and try again.');
+      }
+      claimedChatName = name;
+      return refreshMe();
+    }).then(function () {
       if (!me.signedIn) throw new Error('The anonymous chat session is not ready. Reload and try again.');
       chatEnter();
       setStatus('joined chat as ' + name);
@@ -2299,6 +2336,66 @@
   $('joinBtn').addEventListener('click', join);
   $('chatName').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') join();
+  });
+
+  $('renameToggleBtn').addEventListener('click', function () {
+    $('renameBox').hidden = !$('renameBox').hidden;
+    $('renameInput').value = chat.user;
+    $('renameMsg').textContent = '';
+    if (!$('renameBox').hidden) $('renameInput').focus();
+  });
+  $('renameCancelBtn').addEventListener('click', function () {
+    $('renameBox').hidden = true;
+    $('renameMsg').textContent = '';
+  });
+  function renameChat() {
+    var button = $('renameSaveBtn');
+    var nextName = cleanName($('renameInput').value);
+    var previousName = chat.user;
+    if (!nextName) {
+      $('renameMsg').textContent = 'Enter a chat name first.';
+      $('renameMsg').style.color = 'var(--err)';
+      $('renameInput').focus();
+      return;
+    }
+    button.disabled = true;
+    $('renameMsg').textContent = 'Checking name availability...';
+    $('renameMsg').style.color = '';
+    call('claimChatName', nextName, previousName).then(function () {
+      try {
+        localStorage.setItem('hvm:chat-name', nextName);
+      } catch (err) {
+        throw new Error('Your browser blocked local storage. Allow site data and try again.');
+      }
+      claimedChatName = nextName;
+      chat.user = nextName;
+      $('chatAs').textContent = nextName;
+      $('renameInput').value = nextName;
+      $('renameBox').hidden = true;
+      chat.active = Date.now();
+      renderMsgs();
+      ping();
+      setStatus('chat name changed to ' + nextName);
+    }).catch(function (err) {
+      $('renameMsg').textContent = (err && err.message) || String(err);
+      $('renameMsg').style.color = 'var(--err)';
+    }).then(function () {
+      button.disabled = false;
+    });
+  }
+  $('renameSaveBtn').addEventListener('click', renameChat);
+  $('renameInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') renameChat();
+  });
+  window.addEventListener('storage', function (e) {
+    if (e.key !== 'hvm:chat-name' || !e.newValue) return;
+    var syncedName = cleanName(e.newValue);
+    if (!syncedName || syncedName === chat.user) return;
+    claimedChatName = syncedName;
+    chat.user = syncedName;
+    $('chatAs').textContent = syncedName;
+    renderMsgs();
+    ping();
   });
 
   function chatState(ok, text) {
