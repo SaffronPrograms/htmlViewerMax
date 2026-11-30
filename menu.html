@@ -499,15 +499,16 @@
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>Chat</h2></div>
     <div id="banNote" class="group" hidden><h3>You are banned from chat</h3><div id="banNoteText"></div></div>
     <div id="chatJoin" class="group">
-      <h3>Sign in to chat</h3>
-      <div class="hint">Use your Google account. Your Google profile name and email will identify your messages.</div>
-      <button class="btn" id="joinBtn" type="button">Continue with Google</button>
+      <h3>Join chat</h3>
+      <div class="hint">Choose a display name. No Google account or personal information is required.</div>
+      <input type="text" id="chatName" maxlength="20" autocomplete="nickname" placeholder="Choose a chat name">
+      <button class="btn" id="joinBtn" type="button">Join chat</button>
       <div class="hint" id="joinMsg"></div>
     </div>
     <div id="chatRoom" hidden>
       <div class="chatbar">
         <span id="chatState">Connecting</span>
-        <span>Signed in as <b id="chatAs"></b> <button class="btn" id="signOutBtn" type="button" style="display:inline-block">Sign out</button></span>
+        <span>Chat name: <b id="chatAs"></b></span>
       </div>
       <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter by name, email or message">
       <div class="hint" id="filterNote" hidden></div>
@@ -665,8 +666,8 @@
     $('featAdmin').hidden = !isStaff();
     syncImgBtn();
     $('acct').textContent = me.signedIn
-      ? 'Signed in with Google as ' + me.email
-      : 'Not signed in — Google sign-in required for chat.';
+      ? 'Anonymous chat session'
+      : 'Chat session is connecting.';
     if (!isStaff()) featReset();
     renderLists();
     renderMsgs();
@@ -2241,7 +2242,7 @@
   }
 
   function joinNote() {
-    return 'Everyone shares one chat room. Sign in with Google to send messages and pictures.';
+    return 'Everyone shares one chat room. Choose a display name to join.';
   }
   function showJoinNote(text, isError) {
     $('joinMsg').textContent = text;
@@ -2249,7 +2250,7 @@
   }
 
   function chatEnter() {
-    chat.user = me.signedIn ? cleanName(me.name || (me.email || '').split('@')[0]) : '';
+    chat.user = me.signedIn ? cleanName(localStorage.getItem('hvm:chat-name') || '') : '';
     $('chatJoin').hidden = !!chat.user;
     $('chatRoom').hidden = !chat.user;
     closeStickers();
@@ -2268,13 +2269,25 @@
   }
   function join() {
     var button = $('joinBtn');
+    var name = cleanName($('chatName').value);
+    if (!name) {
+      showJoinNote('Enter a chat name first.', true);
+      $('chatName').focus();
+      return;
+    }
     button.disabled = true;
-    showJoinNote('Opening Google sign-in...', false);
-    call('signInWithGoogle').then(function () {
-      return refreshMe();
-    }).then(function () {
-      if (!me.signedIn) throw new Error('Google sign-in did not finish. Please try again.');
-      setStatus('signed in as ' + me.email);
+    showJoinNote('Joining chat...', false);
+    try {
+      localStorage.setItem('hvm:chat-name', name);
+    } catch (err) {
+      showJoinNote('Your browser blocked local storage. Allow site data and try again.', true);
+      button.disabled = false;
+      return;
+    }
+    refreshMe().then(function () {
+      if (!me.signedIn) throw new Error('The anonymous chat session is not ready. Reload and try again.');
+      chatEnter();
+      setStatus('joined chat as ' + name);
     }).catch(function (err) {
       showJoinNote((err && err.message) || String(err), true);
       fail(err);
@@ -2283,10 +2296,8 @@
     });
   }
   $('joinBtn').addEventListener('click', join);
-  $('signOutBtn').addEventListener('click', function () {
-    call('signOut').then(refreshMe).then(function () {
-      setStatus('signed out');
-    }).catch(fail);
+  $('chatName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') join();
   });
 
   function chatState(ok, text) {
