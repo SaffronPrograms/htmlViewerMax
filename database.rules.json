@@ -8,30 +8,25 @@
       "$messageId": {
         ".write": "auth != null && auth.provider === 'anonymous' && !data.exists() && newData.child('uid').val() === auth.uid",
         ".validate": "newData.hasChildren(['id', 'uid', 'u', 'm'])",
-        "id": {
-          ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 30000"
-        },
-        "uid": {
-          ".validate": "newData.isString() && newData.val() === auth.uid"
-        },
-        "u": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
-        },
-        "e": {
-          ".validate": "newData.isString() && newData.val().length === 0"
-        },
-        "m": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300"
-        },
-        "ed": {
-          ".validate": "newData.isNumber() && newData.val() === 0"
-        },
-        "r": {
-          ".validate": "newData.isString() && newData.val().length === 0"
-        },
-        "$other": {
-          ".validate": false
-        }
+        "id": { ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 30000" },
+        "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
+        "u": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+        "e": { ".validate": "newData.isString() && newData.val().length === 0" },
+        "m": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300" },
+        "ed": { ".validate": "newData.isNumber() && newData.val() === 0" },
+        "r": { ".validate": "newData.isString() && newData.val().length === 0" },
+        "$other": { ".validate": false }
+      }
+    },
+    "chatImages": {
+      "$imageId": {
+        ".read": "auth != null && auth.provider === 'anonymous'",
+        ".write": "auth != null && auth.provider === 'anonymous' && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && data.child('uid').val() === auth.uid && !newData.exists()))",
+        ".validate": "newData.hasChildren(['uid', 'mime', 'b64'])",
+        "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
+        "mime": { ".validate": "newData.val() === 'image/png' || newData.val() === 'image/jpeg' || newData.val() === 'image/gif'" },
+        "b64": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 400000" },
+        "$other": { ".validate": false }
       }
     }
   }
