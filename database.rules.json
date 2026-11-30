@@ -11,7 +11,7 @@
         "id": { ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 30000" },
         "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
         "u": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
-        "e": { ".validate": "newData.isString() && newData.val() === auth.token.email" },
+        "e": { ".validate": "newData.isString() && newData.val().length === 0" },
         "m": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300" },
         "ed": { ".validate": "newData.isNumber() && newData.val() === 0" },
         "r": { ".validate": "newData.isString() && newData.val().length === 0" },
