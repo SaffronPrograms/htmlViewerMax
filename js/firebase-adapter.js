@@ -42,8 +42,8 @@
     if (code === 'auth/unauthorized-domain') {
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
     }
-    if (code === 'database/permission-denied') {
-      return new Error('Firebase denied access. Publish the latest database.rules.json in Firebase Realtime Database → Rules. It includes chatNames and presence permissions.');
+    if (code === 'database/permission-denied' || /permission_denied|permission denied/i.test(err && err.message || '')) {
+      return new Error('Firebase blocked access to chat data. Publish the latest database.rules.json in Firebase Realtime Database → Rules. The presence section must allow authenticated reads, and chatNames must allow each user to claim a name.');
     }
     return new Error(err && err.message ? err.message : 'Firebase request failed. Check the Firebase project settings and try again.');
   }
@@ -164,6 +164,16 @@
     game = cleanText(game, 80);
     if (!name) return Promise.resolve();
 
+    return ctx.db.ref(CHAT_NAMES_PATH + '/' + nameKey(name)).once('value').then(function (snapshot) {
+      var claim = snapshot.val();
+      if (!claim || claim.uid !== user.uid || claim.name !== name) {
+        throw new Error('Your chat name is not reserved to this session. Rejoin chat or choose another name.');
+      }
+      return publishPresence(ctx, user, game, name);
+    });
+  }
+
+  function publishPresence(ctx, user, game, name) {
     var session = presenceSession;
     if (!session || session.uid !== user.uid) {
       var connectionRef = ctx.db.ref('.info/connected');
@@ -194,6 +204,7 @@
         session.ref.onDisconnect().remove().then(function () {
           return session.ref.set({
             name: session.name,
+            nameKey: nameKey(session.name),
             game: session.game,
             lastChanged: firebase.database.ServerValue.TIMESTAMP
           });
@@ -224,6 +235,7 @@
     if (session.connected && changed) {
       return session.ref.update({
         name: name,
+        nameKey: nameKey(name),
         game: game,
         lastChanged: firebase.database.ServerValue.TIMESTAMP
       }).catch(function (err) {
@@ -305,7 +317,13 @@
       return Promise.reject(new Error('Pictures must be sent using the picture button.'));
     }
 
-    return serverTime(ctx.db).then(function (id) {
+    return ctx.db.ref(CHAT_NAMES_PATH + '/' + nameKey(username)).once('value').then(function (snapshot) {
+      var claim = snapshot.val();
+      if (!claim || claim.uid !== user.uid || claim.name !== username) {
+        throw new Error('Your chat name is not reserved to this session. Rejoin chat before posting.');
+      }
+      return serverTime(ctx.db);
+    }).then(function (id) {
       return ctx.db.ref(CHAT_PATH).push().set({
         id: id,
         uid: user.uid,
