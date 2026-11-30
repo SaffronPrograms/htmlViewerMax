@@ -10,6 +10,7 @@
   var CHAT_PATH = 'chatMessages';
   var IMAGE_PATH = 'chatImages';
   var PRESENCE_PATH = 'presence';
+  var CHAT_NAMES_PATH = 'chatNames';
   var CHAT_MAX = 60;
   var CHAT_PAGE = 40;
   var IMAGE_MAX_BYTES = 300000;
@@ -42,7 +43,7 @@
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
     }
     if (code === 'database/permission-denied') {
-      return new Error('Firebase denied the request. Publish the anonymous-auth rules from database.rules.json.');
+      return new Error('Firebase denied access. Publish the latest database.rules.json in Firebase Realtime Database → Rules. It includes chatNames and presence permissions.');
     }
     return new Error(err && err.message ? err.message : 'Firebase request failed. Check the Firebase project settings and try again.');
   }
@@ -114,6 +115,45 @@
       role: 'user',
       signedIn: !!user
     };
+  }
+
+  function nameKey(name) {
+    // Lowercase encoding makes matching case-insensitive and keeps Firebase path keys safe.
+    return encodeURIComponent(cleanText(name, 20).toLowerCase()).replace(/\./g, '%2E');
+  }
+
+  function claimName(ctx, name, previousName) {
+    var user = authenticatedUser(ctx);
+    name = cleanText(name, 20);
+    previousName = cleanText(previousName, 20);
+    if (!name) return Promise.reject(new Error('Enter a chat name first.'));
+
+    var nextKey = nameKey(name);
+    var nextRef = ctx.db.ref(CHAT_NAMES_PATH + '/' + nextKey);
+    return nextRef.transaction(function (current) {
+      if (current && current.uid !== user.uid) return;
+      return { uid: user.uid, name: name };
+    }, undefined, false).then(function (result) {
+      if (!result.committed) {
+        throw new Error('That chat name is already taken. Please choose another.');
+      }
+
+      var previousKey = previousName ? nameKey(previousName) : '';
+      if (!previousKey || previousKey === nextKey) return { name: name };
+
+      var previousRef = ctx.db.ref(CHAT_NAMES_PATH + '/' + previousKey);
+      return previousRef.once('value').then(function (snapshot) {
+        var existing = snapshot.val();
+        if (!existing || existing.uid !== user.uid) return { name: name };
+        return previousRef.remove().then(function () { return { name: name }; });
+      }).catch(function (err) {
+        // Roll back the new reservation if the old reservation could not be released.
+        return nextRef.once('value').then(function (snapshot) {
+          var current = snapshot.val();
+          if (current && current.uid === user.uid) return nextRef.remove();
+        }).catch(function () {}).then(function () { throw err; });
+      });
+    });
   }
 
   // Each tab owns a separate presence connection. Firebase removes that connection
@@ -304,6 +344,10 @@
 
   api.getMe = function () {
     return run(function (ctx) { return profileOf(ctx.auth.currentUser); });
+  };
+
+  api.claimChatName = function (name, previousName) {
+    return run(function (ctx) { return claimName(ctx, name, previousName || ''); });
   };
 
   var localPing = api.ping;
