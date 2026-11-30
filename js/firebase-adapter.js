@@ -147,10 +147,6 @@
       session.listener = connectionRef.on('value', function (snapshot) {
         if (snapshot.val() !== true) {
           session.connected = false;
-          if (!session.readyDone) {
-            session.readyDone = true;
-            session.readyResolve();
-          }
           return;
         }
         if (session.connected) return;
