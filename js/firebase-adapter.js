@@ -105,7 +105,7 @@
       return { email: '', name: '', photoURL: '', role: 'user', signedIn: false };
     }
     var email = String(user.email || '');
-    var baseName = user.displayName || (email.indexOf('@') >= 0 ? email.split('@')[0] : '');
+    var baseName = user.displayName || 'Google user';
     var name = cleanText(baseName, 20);
     return {
       email: email,
@@ -135,7 +135,7 @@
   function normalizeMessage(row) {
     var id = Number(row && row.id) || 0;
     var username = cleanText(row && row.u, 20);
-    var email = cleanText(row && row.e, 254);
+    var email = ''; // Never expose account email addresses in public chat messages.
     var message = String(row && row.m || '').slice(0, 300);
     return id && username ? { id: id, u: username, e: email, m: message, ed: row.ed ? 1 : 0, r: '' } : null;
   }
@@ -172,7 +172,7 @@
         id: id,
         uid: user.uid,
         u: username,
-        e: user.email,
+        e: '',
         m: message,
         ed: 0,
         r: ''
