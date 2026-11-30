@@ -614,7 +614,7 @@
   var LAUNCH_COUNTDOWN = 3; // seconds shown in the loading tab before a page opens (0 = open right away)
   // Chat polling (milliseconds). Fast while people are talking, slower when it is quiet, slowest when the tab is hidden.
   var POLL = { fast: 800, normal: 2500, slow: 6000, hidden: 10000, fastFor: 45000, slowAfter: 180000 };
-  var KEY = { theme: 'hvm:theme', user: 'hvm:username' };
+  var KEY = { theme: 'hvm:theme' };
   var $ = function (id) { return document.getElementById(id); };
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   var store = {
@@ -622,6 +622,8 @@
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } }
   };
+  // Remove the old manually entered username; Google profile names now identify chat users.
+  store.del('hvm:username');
   var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function setStatus(msg, isError) {
