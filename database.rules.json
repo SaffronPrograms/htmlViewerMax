@@ -3,10 +3,10 @@
     ".read": false,
     ".write": false,
     "chatMessages": {
-      ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.identities['google.com'] != null && query.orderByChild === 'id' && query.limitToLast != null && query.limitToLast <= 60",
+      ".read": "auth != null && query.orderByChild === 'id' && query.limitToLast != null && query.limitToLast <= 60",
       ".indexOn": ["id"],
       "$messageId": {
-        ".write": "auth != null && auth.token.email_verified === true && auth.token.firebase.identities['google.com'] != null && !data.exists() && newData.child('uid').val() === auth.uid",
+        ".write": "auth != null && !data.exists() && newData.child('uid').val() === auth.uid",
         ".validate": "newData.hasChildren(['id', 'uid', 'u', 'e', 'm'])",
         "id": { ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 30000" },
         "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
@@ -20,8 +20,8 @@
     },
     "chatImages": {
       "$imageId": {
-        ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.identities['google.com'] != null",
-        ".write": "auth != null && auth.token.email_verified === true && auth.token.firebase.identities['google.com'] != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && data.child('uid').val() === auth.uid && !newData.exists()))",
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && data.child('uid').val() === auth.uid && !newData.exists()))",
         ".validate": "newData.hasChildren(['uid', 'mime', 'b64'])",
         "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
         "mime": { ".validate": "newData.val() === 'image/png' || newData.val() === 'image/jpeg' || newData.val() === 'image/gif'" },
