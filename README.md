@@ -14,13 +14,14 @@ The chat uses **Firebase Realtime Database** for text messages, compressed chat 
 4. In **Build → Realtime Database**, create a database.
 5. Open the Realtime Database **Rules** tab and publish the contents of `database.rules.json`.
 
-After enabling Anonymous sign-in and publishing the rules, reload the GitHub Pages site and choose a chat name. The menu's **Online** panel lists active chat names. A visitor is removed automatically when their database connection disconnects.
+After enabling Anonymous sign-in and publishing the rules, reload the GitHub Pages site and choose a chat name. The menu's **Online** panel lists active chat names. A visitor is removed automatically when their database connection disconnects. Chat names are reserved case-insensitively in the `chatNames` node; visitors can change their name only to one that is not already reserved. Changing a name releases the previous name.
 
 ### Data and security notes
 
 - Firebase web-app config values are public by design; Realtime Database Security Rules protect the data. Never put service-account keys or Admin SDK credentials in this repository.
 - The database rules require Firebase authentication, limit chat reads to the latest 60 messages per query, and allow authenticated users to add new messages only. Public chat records contain a display name, not an email address.
 - Presence is stored separately for each browser-tab connection. Visitors can read the online list, but each anonymous user can only write their own presence records. Firebase removes a connection record on disconnect.
+- Chat-name reservations are stored at `chatNames/<normalized-name>`. Reservation is atomic, case-insensitive, and tied to the anonymous Firebase UID. A visitor can update or release only their own reservation.
 - Chat pictures are compressed in the browser, limited to approximately 300 KB, and stored as Base64 in Realtime Database. They do not use Firebase Storage.
 - Chat names are saved in the current browser's local storage. Anonymous Firebase identity is stored by Firebase Auth for that browser.
 - Existing history in the old Apps Script spreadsheet is **not automatically copied**. The Firebase chat history remains in the Realtime Database.
