@@ -500,7 +500,7 @@
     <div id="banNote" class="group" hidden><h3>You are banned from chat</h3><div id="banNoteText"></div></div>
     <div id="chatJoin" class="group">
       <h3>Join chat</h3>
-      <div class="hint">Choose a display name. No Google account or personal information is required.</div>
+      <div class="hint">No account is needed. Just choose a display name.</div>
       <input type="text" id="chatName" maxlength="20" autocomplete="nickname" placeholder="Choose a chat name">
       <button class="btn" id="joinBtn" type="button">Join chat</button>
       <div class="hint" id="joinMsg"></div>
@@ -583,7 +583,7 @@
   <div class="group">
     <h3 id="onlineTitle">Online</h3>
     <div id="onlineList"><div class="empty">Loading...</div></div>
-    <div class="hint">Your email and the game you are playing are visible to everyone using the menu.</div>
+    <div class="hint">Your chat name and the page you are viewing are visible to everyone using the menu.</div>
   </div>
 </aside>
 
@@ -623,7 +623,7 @@
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } }
   };
-  // The display name is chosen locally by the visitor.
+  // The chat display name is chosen locally by the visitor.
   store.del('hvm:username');
   var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -2288,6 +2288,7 @@
       if (!me.signedIn) throw new Error('The anonymous chat session is not ready. Reload and try again.');
       chatEnter();
       setStatus('joined chat as ' + name);
+      ping();
     }).catch(function (err) {
       showJoinNote((err && err.message) || String(err), true);
       fail(err);
@@ -3137,7 +3138,8 @@
     var g = currentGame();
     lastGame = g;
     try {
-      var res = await call('ping', g, cleanName(me.name), usig);
+      var onlineName = cleanName(store.get('hvm:chat-name') || me.name);
+      var res = await call('ping', g, onlineName, usig);
       renderOnline(res.online || []);
       if (res.updates) setUpdates({ usig: res.usig, updates: res.updates });
       if (res.role && res.role !== me.role) refreshMe();
