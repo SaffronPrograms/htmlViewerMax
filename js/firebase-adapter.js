@@ -1,7 +1,7 @@
 /*
  * Firebase adapter for the GitHub Pages edition.
  * Chat messages and compressed pictures are stored in Firebase Realtime Database.
- * Visitors sign in with Google; an existing anonymous session is upgraded when possible.
+ * Visitors receive an anonymous Firebase Auth session and choose a chat display name.
  */
 (function () {
   'use strict';
@@ -34,7 +34,7 @@
   function friendlyError(err) {
     var code = err && err.code ? String(err.code) : '';
     if (code === 'auth/operation-not-allowed') {
-      return new Error('Google sign-in is not enabled yet. Enable Google in Firebase Authentication > Sign-in method.');
+      return new Error('Anonymous sign-in is not enabled. Enable Anonymous in Firebase Authentication > Sign-in method.');
     }
     if (code === 'auth/unauthorized-domain') {
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
@@ -46,7 +46,7 @@
       return new Error('Google sign-in was closed before it finished.');
     }
     if (code === 'database/permission-denied') {
-      return new Error('Firebase denied the request. Publish the updated Google-account rules from database.rules.json.');
+      return new Error('Firebase denied the request. Publish the anonymous-auth rules from database.rules.json.');
     }
     return new Error(err && err.message ? err.message : 'Firebase request failed. Check the Firebase project settings and try again.');
   }
@@ -62,13 +62,21 @@
       var db = app.database();
 
       return new Promise(function (resolve, reject) {
-        var unsubscribe = auth.onAuthStateChanged(function () {
-          unsubscribe();
-          resolve({ auth: auth, db: db });
-        }, function (err) {
-          unsubscribe();
-          reject(err);
-        });
+        var unsubscribe = null;
+        var settled = false;
+        function finish(err) {
+          if (settled) return;
+          settled = true;
+          if (unsubscribe) unsubscribe();
+          if (err) { reject(err); return; }
+          if (auth.currentUser) { resolve({ auth: auth, db: db }); return; }
+          auth.signInAnonymously().then(function () {
+            resolve({ auth: auth, db: db });
+          }).catch(reject);
+        }
+        unsubscribe = auth.onAuthStateChanged(function () {
+          finish();
+        }, finish);
       });
     } catch (err) {
       return Promise.reject(err);
@@ -91,28 +99,19 @@
     });
   }
 
-  function signedGoogleUser(ctx) {
+  function authenticatedUser(ctx) {
     var user = ctx.auth.currentUser;
-    if (!user || user.isAnonymous || !user.providerData.some(function (p) { return p.providerId === 'google.com'; })) {
-      throw new Error('Sign in with Google before using chat.');
-    }
-    if (!user.email) throw new Error('Google did not provide an email address. Try another Google account.');
+    if (!user) throw new Error('Chat is connecting. Please try again in a moment.');
     return user;
   }
 
   function profileOf(user) {
-    if (!user || user.isAnonymous) {
-      return { email: '', name: '', photoURL: '', role: 'user', signedIn: false };
-    }
-    var email = String(user.email || '');
-    var baseName = user.displayName || 'Google user';
-    var name = cleanText(baseName, 20);
     return {
-      email: email,
-      name: name || 'Google user',
-      photoURL: user.photoURL || '',
+      email: '',
+      name: '',
+      photoURL: '',
       role: 'user',
-      signedIn: user.providerData.some(function (p) { return p.providerId === 'google.com'; })
+      signedIn: !!user
     };
   }
 
@@ -157,11 +156,11 @@
   }
 
   function appendMessage(ctx, username, message, allowImageToken) {
-    var user = signedGoogleUser(ctx);
-    username = cleanText(user.displayName || (user.email || '').split('@')[0] || username, 20);
+    var user = authenticatedUser(ctx);
+    username = cleanText(username, 20);
     message = cleanText(message, 300);
 
-    if (!username) return Promise.reject(new Error('Your Google account needs a display name or email address.'));
+    if (!username) return Promise.reject(new Error('Choose a chat name first.'));
     if (!message) return Promise.reject(new Error('Write a message first.'));
     if (!allowImageToken && /^\[\[i:[a-z0-9]{10,16}\]\]$/i.test(message)) {
       return Promise.reject(new Error('Pictures must be sent using the picture button.'));
@@ -181,7 +180,7 @@
   }
 
   function getLatestChat(ctx, signature) {
-    signedGoogleUser(ctx);
+    authenticatedUser(ctx);
     return ctx.db.ref(CHAT_PATH).orderByChild('id').limitToLast(CHAT_MAX).once('value').then(function (snapshot) {
       var messages = readMessages(snapshot);
       var sig = messageSignature(messages);
@@ -208,40 +207,6 @@
     return run(function (ctx) { return profileOf(ctx.auth.currentUser); });
   };
 
-  api.signInWithGoogle = function () {
-    // Start the popup synchronously from the button click to avoid browser popup blockers.
-    try {
-      var issue = configError();
-      if (issue) throw issue;
-      if (!window.firebase) throw new Error('The Firebase SDK did not load. Reload the page and try again.');
-      var app = firebase.apps.length ? firebase.app() : firebase.initializeApp(CONFIG);
-      var auth = app.auth();
-      var provider = new firebase.auth.GoogleAuthProvider();
-      provider.addScope('profile');
-      provider.addScope('email');
-      provider.setCustomParameters({ prompt: 'select_account' });
-
-      var current = auth.currentUser;
-      var signIn = current && current.isAnonymous
-        ? current.linkWithPopup(provider).catch(function (err) {
-            if (err && err.code === 'auth/credential-already-in-use') {
-              return auth.signInWithPopup(provider);
-            }
-            throw err;
-          })
-        : auth.signInWithPopup(provider);
-
-      return signIn.then(function (credential) { return profileOf(credential.user); })
-        .catch(function (err) { throw friendlyError(err); });
-    } catch (err) {
-      return Promise.reject(friendlyError(err));
-    }
-  };
-
-  api.signOut = function () {
-    return run(function (ctx) { return ctx.auth.signOut().then(function () { return { ok: true }; }); });
-  };
-
   api.getChat = function (signature) {
     return run(function (ctx) { return getLatestChat(ctx, signature || ''); });
   };
@@ -254,7 +219,7 @@
 
   api.getOlderChat = function (beforeId) {
     return run(function (ctx) {
-      signedGoogleUser(ctx);
+      authenticatedUser(ctx);
       var before = Number(beforeId) || 0;
       if (!before) return { msgs: [], more: false };
       return ctx.db.ref(CHAT_PATH).orderByChild('id').endAt(before).limitToLast(CHAT_PAGE + 2).once('value').then(function (snapshot) {
@@ -266,7 +231,7 @@
 
   api.postImage = function (name, id, b64) {
     return run(function (ctx) {
-      var user = signedGoogleUser(ctx);
+      var user = authenticatedUser(ctx);
       id = String(id || '');
       b64 = String(b64 || '');
       if (!IMAGE_ID_RE.test(id)) throw new Error('Invalid picture ID. Try again.');
@@ -289,7 +254,7 @@
 
   api.getImages = function (ids) {
     return run(function (ctx) {
-      signedGoogleUser(ctx);
+      authenticatedUser(ctx);
       var wanted = Array.isArray(ids) ? ids.slice(0, 3).map(String).filter(function (id) {
         return IMAGE_ID_RE.test(id);
       }) : [];
