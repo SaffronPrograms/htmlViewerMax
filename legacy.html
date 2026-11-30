@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <style>
+      :root {
+        --bg: #050905;
+        --fg: #3ddc6e;
+        --dim: #1f7a3d;
+        --faint: #0f2d18;
+        --err: #e8744f;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: var(--bg); }
+      body {
+        color: var(--fg);
+        font: 12px/1.55 "Cascadia Mono", "SF Mono", Menlo, Consolas, "Courier New", monospace;
+        padding: 14px 12px 52px;
+        min-height: 100vh;
+      }
+      /* very faint scanlines */
+      body::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background: repeating-linear-gradient(to bottom, transparent 0, transparent 2px, rgba(0, 0, 0, 0.14) 3px);
+      }
+
+      h1 {
+        margin: 0 0 2px;
+        font-size: 15px;
+        font-weight: normal;
+        letter-spacing: 0.06em;
+        text-shadow: 0 0 8px rgba(61, 220, 110, 0.45);
+      }
+      .cursor {
+        display: inline-block;
+        width: 0.6em;
+        height: 1em;
+        margin-left: 4px;
+        vertical-align: -2px;
+        background: var(--fg);
+        animation: blink 1.1s steps(1) infinite;
+      }
+      @keyframes blink { 50% { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .cursor { animation: none; } }
+      .sub { color: var(--dim); margin-bottom: 14px; }
+
+      fieldset {
+        border: 1px solid var(--dim);
+        margin: 0 0 14px;
+        padding: 8px 10px 12px;
+        min-width: 0;
+      }
+      legend { padding: 0 6px; color: var(--fg); }
+
+      input[type="text"] {
+        display: block;
+        width: 100%;
+        padding: 7px 8px;
+        background: transparent;
+        color: var(--fg);
+        border: 1px solid var(--dim);
+        border-radius: 0;
+        font: inherit;
+        caret-color: var(--fg);
+      }
+      input[type="text"]::placeholder { color: var(--dim); }
+      input[type="text"]:focus { outline: none; border-color: var(--fg); }
+      input[type="file"] { display: none; }
+
+      .drop {
+        display: block;
+        padding: 12px 8px;
+        border: 1px dashed var(--dim);
+        color: var(--dim);
+        text-align: center;
+        cursor: pointer;
+        word-break: break-all;
+      }
+      .drop:hover, .drop.has-file { border-color: var(--fg); color: var(--fg); }
+
+      button {
+        display: block;
+        width: 100%;
+        margin-top: 8px;
+        padding: 7px 8px;
+        background: transparent;
+        color: var(--fg);
+        border: 1px solid var(--fg);
+        border-radius: 0;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled), button:focus-visible { background: var(--fg); color: var(--bg); outline: none; }
+      button:disabled { color: var(--dim); border-color: var(--faint); cursor: not-allowed; }
+      button.armed { color: var(--err); border-color: var(--err); }
+      button.armed:hover:not(:disabled), button.armed:focus-visible { background: var(--err); color: var(--bg); }
+
+      .hint { color: var(--dim); margin-top: 6px; font-size: 11px; }
+
+      [hidden] { display: none !important; }
+      .item { padding: 8px 0; border-top: 1px dashed var(--faint); }
+      .item:first-child { border-top: 0; padding-top: 2px; }
+      .item .name { word-break: break-word; }
+      .item .tag { color: var(--dim); }
+      .item .path { color: var(--dim); font-size: 11px; word-break: break-all; }
+      .item .acts { display: flex; gap: 6px; margin-top: 6px; }
+      .item .acts button { width: auto; margin: 0; padding: 2px 10px; font-size: 11px; text-align: center; }
+      .empty { color: var(--dim); }
+      .empty.err { color: var(--err); }
+      .frow { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 5px 0; border-top: 1px dashed var(--faint); }
+      .frow:first-child { border-top: 0; }
+      .frow .fname { min-width: 0; word-break: break-word; }
+      .frow button { flex: none; width: auto; margin: 0; padding: 2px 10px; font-size: 11px; text-align: center; }
+      .warn { word-break: break-all; }
+      .log { font-size: 11px; word-break: break-word; }
+      .log:not(:empty) { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--faint); }
+      .log .err { color: var(--err); }
+
+      #statusBar {
+        position: fixed;
+        left: 0; right: 0; bottom: 0;
+        padding: 7px 12px;
+        background: var(--bg);
+        border-top: 1px solid var(--faint);
+        z-index: 2;
+      }
+      #status.err { color: var(--err); }
+      .ver { float: right; margin-left: 8px; color: var(--dim); text-shadow: none; }
+    </style>
+  </head>
+  <body>
+    <h1>html viewer<span class="cursor"></span></h1>
+    <div class="sub" id="sub">open a page in a new tab</div>
+
+    <div id="viewMain">
+
+    <fieldset>
+      <legend>local file</legend>
+      <label class="drop" id="drop" for="fileInput"><span id="fileName">choose an .html file</span></label>
+      <input type="file" id="fileInput" accept=".html,.htm">
+      <button id="viewBtn" disabled>Open in new tab</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>github</legend>
+      <input type="text" id="ghUrl" spellcheck="false" autocomplete="off"
+             placeholder="https://github.com/user/repo/blob/master/file.html">
+      <button id="ghOpen">Open or view folder</button>
+      <div class="hint">Paste a file link to open it, or a folder link to browse its .html files. Downloaded straight from GitHub, with jsDelivr as a backup.</div>
+    </fieldset>
+
+    <input type="text" id="listSearch" spellcheck="false" autocomplete="off"
+           placeholder="search featured and saved" style="margin-bottom: 14px;">
+
+    <fieldset>
+      <legend>featured</legend>
+      <div id="defaultList"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>saved links</legend>
+      <input type="text" id="ghName" spellcheck="false" autocomplete="off" maxlength="60"
+             placeholder="name for the link above">
+      <button id="ghSave">Save link or folder</button>
+      <div id="list" style="margin-top: 12px;"></div>
+    </fieldset>
+
+    <button id="dataBtn" type="button">Data Management</button>
+    </div>
+
+    <div id="viewData" hidden>
+      <fieldset>
+        <legend>backup file</legend>
+        <div class="hint" style="margin: 0 0 4px;">Export and Import save and restore the localStorage and IndexedDB data for every page opened from this viewer. Clear erases that data from this device.</div>
+        <button id="exportBtn" type="button">Export</button>
+        <button id="importBtn" type="button">Import</button>
+        <input type="file" id="importInput" accept=".json,application/json">
+        <div id="importBox" hidden style="margin-top: 12px;">
+          <div class="warn" id="importName"></div>
+          <div class="hint">Matching keys and databases are replaced by the backup. Everything else is kept.</div>
+          <button id="restoreBtn" type="button">Restore backup</button>
+          <button id="cancelBtn" type="button">Cancel</button>
+        </div>
+        <button id="clearBtn" type="button">Clear</button>
+        <div id="dataLog" class="log"></div>
+      </fieldset>
+      <button id="backBtn" type="button">Back</button>
+    </div>
+
+    <div id="viewFolder" hidden>
+      <button id="folderBack" type="button" style="margin-top: 0;">Back</button>
+      <fieldset style="margin-top: 14px;">
+        <legend id="folderTitle">folder</legend>
+        <input type="text" id="folderSearch" spellcheck="false" autocomplete="off" placeholder="search files">
+        <div class="hint" id="folderCount"></div>
+        <div id="folderList" style="margin-top: 10px;"></div>
+      </fieldset>
+    </div>
+
+    <div id="statusBar"><span class="ver">build folders</span><span id="status">&gt; ready</span></div>
+
+    <script>
+      (function () {
+        var $ = function (id) { return document.getElementById(id); };
+        var fileContents = '';
+        var busy = false;
+
+        /* Saved links are local to this browser. They are not synced to other visitors. */
+        var SAVED_LINKS_KEY = 'hvlegacy:saved-links';
+        var DEFAULT_LINKS = [
+          { id: 'default_minecraft', name: 'Minecraft 1.8', builtin: true,
+            url: 'https://github.com/CoolDude2349/Offline-HTML-Games-Pack/blob/master/offline/1.8_WASM.html' },
+          { id: 'default_geometry-dash', name: 'Geometry Dash', builtin: true,
+            url: 'https://github.com/CoolDude2349/Offline-HTML-Games-Pack/blob/master/offline/geometry-dash-lite.html' },
+          { id: 'default_games-pack', name: 'Offline Games Pack', builtin: true,
+            url: 'https://github.com/CoolDude2349/Offline-HTML-Games-Pack/tree/master/offline' }
+        ];
+
+        function getLocalSavedLinks() {
+          try {
+            var saved = JSON.parse(localStorage.getItem(SAVED_LINKS_KEY) || '[]');
+            if (!Array.isArray(saved)) saved = [];
+            return DEFAULT_LINKS.concat(saved);
+          } catch (e) {
+            return DEFAULT_LINKS.slice();
+          }
+        }
+
+        function writeLocalSavedLinks(saved) {
+          try { localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify(saved)); }
+          catch (e) { throw new Error('Browser storage is unavailable or full.'); }
+        }
+
+        function saveLocalLink(name, url) {
+          name = String(name || '').trim().slice(0, 60);
+          url = String(url || '').trim();
+          if (!name) throw new Error('Give the link a name first.');
+          var valid = /^https:\/\/github\.com\/[^\/]+\/[^\/]+\/(?:blob|raw)\/[^\/]+\/.+/i.test(url) ||
+            /^https:\/\/github\.com\/[^\/]+\/[^\/]+\/tree\/[^\/]+(?:\/.*)?$/i.test(url) ||
+            /^https:\/\/raw\.githubusercontent\.com\/[^\/]+\/[^\/]+\/[^\/]+\/.+/i.test(url);
+          if (!valid) throw new Error('Use a public GitHub file or folder link over HTTPS.');
+          if (DEFAULT_LINKS.some(function (item) { return item.name.toLowerCase() === name.toLowerCase(); })) {
+            throw new Error('That name is already used by a featured link. Pick another name.');
+          }
+          var saved = [];
+          try { saved = JSON.parse(localStorage.getItem(SAVED_LINKS_KEY) || '[]'); } catch (e) {}
+          if (!Array.isArray(saved)) saved = [];
+          var old = saved.find(function (item) { return item.name.toLowerCase() === name.toLowerCase(); });
+          if (old) old.url = url;
+          else saved.push({ id: 'local_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name: name, url: url, builtin: false });
+          writeLocalSavedLinks(saved);
+          return getLocalSavedLinks();
+        }
+
+        function deleteLocalLink(id) {
+          var saved = [];
+          try { saved = JSON.parse(localStorage.getItem(SAVED_LINKS_KEY) || '[]'); } catch (e) {}
+          if (!Array.isArray(saved)) saved = [];
+          var next = saved.filter(function (item) { return item.id !== String(id); });
+          if (next.length === saved.length) throw new Error('That saved link no longer exists.');
+          writeLocalSavedLinks(next);
+          return getLocalSavedLinks();
+        }
+
+        function setStatus(msg, isError) {
+          var s = $('status');
+          s.textContent = '> ' + msg;
+          s.className = isError ? 'err' : '';
+        }
+
+        function fail(err) { setStatus((err && err.message) || String(err), true); }
+
+        // Must be called straight from a click, before any async work, or the browser blocks the pop-up.
+        function openBlankTab() {
+          var tab = window.open('about:blank', '_blank');
+          if (!tab) {
+            setStatus('Pop-up blocked. Allow pop-ups for this presentation and try again.', true);
+            return null;
+          }
+          try {
+            tab.document.write(
+              '<!doctype html><meta charset="utf-8"><title>Loading</title><style>' +
+              'html,body{margin:0;background:#050905}' +
+              'body{color:#3ddc6e;font:14px/1.65 "Cascadia Mono","SF Mono",Menlo,Consolas,"Courier New",monospace;padding:28px;text-shadow:0 0 6px rgba(61,220,110,.3)}' +
+              'body div{white-space:pre-wrap;word-break:break-all}' +
+              '.dim{color:#1f7a3d;text-shadow:none}.err{color:#e8744f}' +
+              'body::after{content:"";display:inline-block;width:.6em;height:1.05em;margin-top:4px;background:#3ddc6e;vertical-align:-3px;animation:b 1.1s steps(1) infinite}' +
+              '@keyframes b{50%{opacity:0}}' +
+              '</style><body><div>&gt; loading...</div></body>');
+          } catch (e) { /* ignore */ }
+          return tab;
+        }
+        function tabClear(tab) {
+          try { tab.document.body.textContent = ''; } catch (e) { /* ignore */ }
+        }
+        function tabLine(tab, text, cls) {
+          try {
+            var d = tab.document.createElement('div');
+            if (cls) d.className = cls;
+            d.textContent = text;
+            tab.document.body.appendChild(d);
+            tab.scrollTo(0, tab.document.body.scrollHeight);
+            return d;
+          } catch (e) { return null; }
+        }
+        function render(tab, html) {
+          tab.document.open();
+          tab.document.write(html);
+          tab.document.close();
+        }
+
+        /* ----- local file ----- */
+        $('fileInput').addEventListener('change', function (e) {
+          var file = e.target.files[0];
+          if (!file) return;
+          var reader = new FileReader();
+          reader.onload = function (evt) {
+            fileContents = evt.target.result;
+            $('viewBtn').disabled = false;
+            $('fileName').textContent = file.name;
+            $('drop').classList.add('has-file');
+            setStatus('loaded ' + file.name + ' (' + Math.round(file.size / 1024) + ' kb)');
+          };
+          reader.readAsText(file);
+        });
+
+        $('viewBtn').addEventListener('click', function () {
+          if (!fileContents) return;
+          var tab = openBlankTab();
+          if (!tab) return;
+          render(tab, fileContents);
+          setStatus('opened local file');
+        });
+
+        /* ----- github (downloaded straight from GitHub by this browser) ----- */
+        function parseGithubUrl(input) {
+          var url = String(input || '').trim();
+          var m = url.match(/^https:\/\/github\.com\/([^\/]+)\/([^\/]+)\/(?:blob|raw)\/(.+?)(?:[?#].*)?$/i) ||
+                  url.match(/^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(.+?)(?:[?#].*)?$/i);
+          if (!m) throw new Error('Not a GitHub file link. Use the form https://github.com/user/repo/blob/branch/file.html (or paste a /tree/ folder link).');
+          var segs = m[3].split('/').map(function (p) {
+            try { return encodeURIComponent(decodeURIComponent(p)); } catch (e) { return encodeURIComponent(p); }
+          });
+          if (segs.length < 2) throw new Error('The link needs a branch and a file path after /blob/.');
+          var repo = m[1] + '/' + m[2];
+          return {
+            raw: 'https://raw.githubusercontent.com/' + repo + '/' + segs.join('/'),
+            cdn: 'https://cdn.jsdelivr.net/gh/' + repo + '@' + segs[0] + '/' + segs.slice(1).join('/'),
+            label: repo + '/' + segs.slice(1).join('/')
+          };
+        }
+
+        function mb(n) { return (n / 1048576).toFixed(1) + ' mb'; }
+        function progressLine(got, total) {
+          var w = 20, frac = Math.min(1, got / total), f = Math.round(frac * w);
+          var pct = String(Math.round(frac * 100));
+          while (pct.length < 3) pct = ' ' + pct;
+          return '[' + '#'.repeat(f) + '.'.repeat(w - f) + '] ' + pct + '%  ' + mb(got) + ' / ' + mb(total);
+        }
+
+        // Streams one URL into memory, logging a line every 10% (or every 5 mb if the size is unknown).
+        async function download(url, host, step) {
+          var ctl = new AbortController();
+          var timer = setTimeout(function () { ctl.abort(); }, 15000);
+          var res;
+          try { res = await fetch(url, { signal: ctl.signal }); } finally { clearTimeout(timer); }
+
+          if (res.status === 404) {
+            var nf = new Error('404: file not found. Check the branch and path, and note private repos are not supported.');
+            nf.notFound = true;
+            throw nf;
+          }
+          if (!res.ok) throw new Error(host + ' answered HTTP ' + res.status + (host.indexOf('jsdelivr') >= 0 ? ' (jsDelivr skips files over about 20 mb)' : ''));
+
+          var total = Number(res.headers.get('Content-Length')) || 0;
+          step('connected to ' + host + (total ? ': ' + mb(total) : ''));
+
+          var reader = res.body.getReader();
+          var parts = [], got = 0, lastTenth = 0, lastMark = 0;
+          while (true) {
+            var r = await reader.read();
+            if (r.done) break;
+            parts.push(r.value);
+            got += r.value.length;
+            if (total && got > total) total = 0;   // size header described the compressed file; stop trusting it
+            if (total) {
+              var tenth = Math.floor(got / total * 10);
+              if (tenth > lastTenth) { lastTenth = tenth; step(progressLine(got, total)); }
+            } else if (got - lastMark >= 5 * 1048576) {
+              lastMark = got;
+              step('downloaded ' + mb(got));
+            }
+          }
+          if (total && lastTenth < 10) step(progressLine(got, got));
+          if (!total && got < 5 * 1048576) step('downloaded ' + mb(got));
+
+          var all = new Uint8Array(got), at = 0;
+          parts.forEach(function (p) { all.set(p, at); at += p.length; });
+          return all;
+        }
+
+        async function fetchGithubHtml(info, step) {
+          var sources = [['raw.githubusercontent.com', info.raw], ['cdn.jsdelivr.net', info.cdn]];
+          var bytes = null, why = '';
+          for (var i = 0; i < sources.length; i++) {
+            step(i === 0 ? 'contacting ' + sources[i][0] : 'trying mirror ' + sources[i][0]);
+            try {
+              bytes = await download(sources[i][1], sources[i][0], step);
+              break;
+            } catch (e) {
+              if (e.notFound) throw e;
+              why = e.name === 'AbortError' ? 'no answer after 15 s' : ((e && e.message) || String(e));
+              step(sources[i][0] + ' failed: ' + why, 'err');
+            }
+          }
+          if (!bytes) {
+            throw new Error('Could not download from GitHub or jsDelivr (' + why + '). This network may be blocking both.');
+          }
+          step('decoding text');
+          var html = new TextDecoder('utf-8').decode(bytes);
+          return html;
+        }
+
+        function openGithub(url) {
+          url = (url || '').trim();
+          if (!url) { setStatus('Paste a GitHub file link first.', true); return; }
+          if (busy) return;
+
+          var info;
+          try { info = parseGithubUrl(url); } catch (e) { fail(e); return; }
+
+          var tab = openBlankTab();
+          if (!tab) return;
+
+          tabClear(tab);
+          tabLine(tab, 'html viewer / github loader');
+          tabLine(tab, '--------------------------------', 'dim');
+          tabLine(tab, 'target  ' + info.label, 'dim');
+          tabLine(tab, '\u00a0');
+
+          busy = true;
+          fetchGithubHtml(info, function (msg, cls) {
+            tabLine(tab, '> ' + msg, cls);
+            setStatus(msg, cls === 'err');
+          })
+            .then(function (html) {
+              return countdown(tab).then(function () {
+                render(tab, html);
+                setStatus('opened');
+              });
+            })
+            .catch(function (err) {
+              try { tab.close(); } catch (e) { /* ignore */ }
+              fail(err);
+            })
+            .then(function () { busy = false; });
+        }
+
+        /* ----- launch countdown (printed in the loading tab) ----- */
+        var COUNTDOWN_FROM = 3, COUNTDOWN_MS = 1000;
+        function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+        async function countdown(tab) {
+          var text = 'launching in';
+          var line = tabLine(tab, '> ' + text);
+          for (var n = COUNTDOWN_FROM; n >= 1; n--) {
+            text += ' ' + n + '..';
+            if (line) line.textContent = '> ' + text;
+            setStatus(text);
+            await sleep(COUNTDOWN_MS);
+            if (tab.closed) throw new Error('The new tab was closed before the page launched.');
+          }
+        }
+
+        /* ----- github folders ----- */
+        function encSeg(p) { try { return encodeURIComponent(decodeURIComponent(p)); } catch (e) { return encodeURIComponent(p); } }
+        function decSeg(p) { try { return decodeURIComponent(p); } catch (e) { return p; } }
+        function isFolderUrl(url) { return /^https:\/\/github\.com\/[^\/]+\/[^\/]+\/tree\//i.test(String(url || '').trim()); }
+        function isHtmlName(name) { return /\.html?$/i.test(name); }
+
+        function parseGithubFolderUrl(input) {
+          var url = String(input || '').trim();
+          var m = url.match(/^https:\/\/github\.com\/([^\/]+)\/([^\/]+)\/tree\/([^\/?#]+)(?:\/([^?#]*))?(?:[?#].*)?$/i);
+          if (!m) throw new Error('Not a GitHub folder link. Use the form https://github.com/user/repo/tree/branch/folder');
+          var parts = (m[4] || '').split('/').filter(Boolean);
+          return {
+            owner: m[1], repo: m[2],
+            ref: encSeg(m[3]), refName: decSeg(m[3]),
+            dir: parts.map(encSeg).join('/'),
+            dirPath: parts.map(decSeg).join('/'),
+            label: m[1] + '/' + m[2] + (parts.length ? '/' + parts.map(decSeg).join('/') : '')
+          };
+        }
+
+        function folderFileUrl(info, name) {
+          return 'https://github.com/' + info.owner + '/' + info.repo + '/blob/' + info.ref + '/' +
+                 (info.dir ? info.dir + '/' : '') + encodeURIComponent(name);
+        }
+
+        async function getJson(url) {
+          var ctl = new AbortController();
+          var timer = setTimeout(function () { ctl.abort(); }, 15000);
+          try {
+            var res = await fetch(url, { signal: ctl.signal });
+            return { status: res.status, ok: res.ok, json: res.ok ? await res.json() : null };
+          } finally { clearTimeout(timer); }
+        }
+
+        // The .html files directly inside a folder. GitHub's API first, jsDelivr's file index as a backup.
+        async function listFolder(info) {
+          var names = null, why = '';
+          try {
+            var r = await getJson('https://api.github.com/repos/' + info.owner + '/' + info.repo + '/contents' +
+                                  (info.dir ? '/' + info.dir : '') + '?ref=' + info.ref);
+            if (r.status === 404) {
+              var nf = new Error('404: folder not found. Check the branch and path, and note private repos are not supported.');
+              nf.notFound = true;
+              throw nf;
+            }
+            if (r.ok) {
+              if (!Array.isArray(r.json)) {
+                var nfile = new Error('That link points to a file, not a folder.');
+                nfile.notFound = true;
+                throw nfile;
+              }
+              names = r.json.filter(function (x) { return x.type === 'file' && isHtmlName(x.name); })
+                            .map(function (x) { return x.name; });
+            } else {
+              why = 'GitHub answered HTTP ' + r.status + (r.status === 403 ? ' (rate limit)' : '');
+            }
+          } catch (e) {
+            if (e.notFound) throw e;
+            why = e.name === 'AbortError' ? 'GitHub gave no answer after 15 s' : ((e && e.message) || String(e));
+          }
+
+          if (!names) {
+            try {
+              var r2 = await getJson('https://data.jsdelivr.com/v1/packages/gh/' + info.owner + '/' + info.repo +
+                                     '@' + info.ref + '?structure=flat');
+              if (r2.ok && r2.json && Array.isArray(r2.json.files)) {
+                var prefix = '/' + (info.dirPath ? info.dirPath + '/' : '');
+                names = r2.json.files.map(function (f) { return String(f.name || ''); })
+                  .filter(function (n) { return n.indexOf(prefix) === 0; })
+                  .map(function (n) { return n.slice(prefix.length); })
+                  .filter(function (n) { return n && n.indexOf('/') < 0 && isHtmlName(n); });
+              } else {
+                why += (why ? '; ' : '') + 'jsDelivr answered HTTP ' + r2.status;
+              }
+            } catch (e2) {
+              why += (why ? '; ' : '') + (e2.name === 'AbortError' ? 'jsDelivr gave no answer' : ((e2 && e2.message) || String(e2)));
+            }
+          }
+          if (!names) throw new Error('Could not list the folder (' + why + '). This network may be blocking GitHub.');
+          return names.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+        }
+
+        var folderInfo = null, folderFiles = [], folderToken = 0;
+
+        function renderFolder(message, isError) {
+          var box = $('folderList');
+          box.textContent = '';
+          var q = $('folderSearch').value.trim().toLowerCase();
+          var shown = folderFiles.filter(function (n) { return !q || n.toLowerCase().indexOf(q) >= 0; });
+
+          $('folderCount').textContent = message ? '' :
+            (q ? shown.length + ' of ' + folderFiles.length + ' html files match' : folderFiles.length + ' html files');
+
+          if (message || !shown.length) {
+            var note = document.createElement('div');
+            note.className = 'empty' + (isError ? ' err' : '');
+            note.textContent = message || (folderFiles.length ? 'No matches.' : 'No .html files in this folder.');
+            box.appendChild(note);
+            return;
+          }
+          shown.forEach(function (name) {
+            var row = document.createElement('div');
+            row.className = 'frow';
+            var label = document.createElement('div');
+            label.className = 'fname';
+            label.textContent = name;
+            row.appendChild(label);
+            row.appendChild(makeButton('Open', function () { openGithub(folderFileUrl(folderInfo, name)); }));
+            box.appendChild(row);
+          });
+        }
+
+        function viewFolder(url, title) {
+          var info;
+          try { info = parseGithubFolderUrl(url); } catch (e) { fail(e); return; }
+          showView('folder');
+          var token = ++folderToken;
+          folderInfo = info;
+          folderFiles = [];
+          $('folderTitle').textContent = title || info.label;
+          $('folderSearch').value = '';
+          renderFolder('loading...');
+          setStatus('listing ' + info.label + '...');
+          listFolder(info).then(function (names) {
+            if (token !== folderToken) return;
+            folderFiles = names;
+            renderFolder();
+            setStatus(names.length + ' html file' + (names.length === 1 ? '' : 's') + ' in ' + info.label);
+          }).catch(function (err) {
+            if (token !== folderToken) return;
+            renderFolder((err && err.message) || String(err), true);
+            fail(err);
+          });
+        }
+
+        function go(url) {
+          url = (url || '').trim();
+          if (!url) { setStatus('Paste a GitHub file or folder link first.', true); return; }
+          if (isFolderUrl(url)) viewFolder(url); else openGithub(url);
+        }
+
+        $('ghOpen').addEventListener('click', function () { go($('ghUrl').value); });
+        $('ghUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') go($('ghUrl').value); });
+        $('folderSearch').addEventListener('input', function () { renderFolder(); });
+        $('folderBack').addEventListener('click', function () { showView('main'); });
+
+        /* ----- saved links ----- */
+        function makeButton(label, onClick) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.addEventListener('click', onClick);
+          return b;
+        }
+
+        var allLinks = [];
+        function renderList(items) {
+          allLinks = items || [];
+          renderLists();
+        }
+        function renderLists() {
+          var q = $('listSearch').value.trim().toLowerCase();
+          var shown = allLinks.filter(function (it) { return !q || it.name.toLowerCase().indexOf(q) >= 0; });
+          fillList($('defaultList'), shown.filter(function (it) { return it.builtin; }),
+                   q ? 'No matches.' : 'No featured links.');
+          fillList($('list'), shown.filter(function (it) { return !it.builtin; }),
+                   q ? 'No matches.' : 'Nothing saved yet. Paste a link, name it, and save.');
+        }
+        $('listSearch').addEventListener('input', renderLists);
+
+        function fillList(box, items, emptyText) {
+          box.textContent = '';
+          if (!items.length) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = emptyText;
+            box.appendChild(empty);
+            return;
+          }
+          items.forEach(function (it) {
+            var row = document.createElement('div');
+            row.className = 'item';
+            var folder = isFolderUrl(it.url);
+
+            var name = document.createElement('div');
+            name.className = 'name';
+            name.textContent = it.name;
+            if (folder) {
+              var tag = document.createElement('span');
+              tag.className = 'tag';
+              tag.textContent = ' (folder)';
+              name.appendChild(tag);
+            }
+
+            var path = document.createElement('div');
+            path.className = 'path';
+            path.textContent = it.url.replace(/^https:\/\/(github\.com|raw\.githubusercontent\.com)\//i, '');
+
+            var acts = document.createElement('div');
+            acts.className = 'acts';
+
+            acts.appendChild(makeButton(folder ? 'View' : 'Open', function () {
+              $('ghUrl').value = it.url;
+              if (folder) viewFolder(it.url, it.name); else openGithub(it.url);
+            }));
+
+            var armed = false, timer;
+            var del = makeButton('Delete', function () {
+              if (!armed) {
+                armed = true;
+                del.textContent = 'Sure?';
+                timer = setTimeout(function () { armed = false; del.textContent = 'Delete'; }, 2500);
+                return;
+              }
+              clearTimeout(timer);
+              try {
+                renderList(deleteLocalLink(it.id));
+                setStatus('deleted ' + it.name);
+              } catch (err) { fail(err); }
+            });
+            if (!it.builtin) acts.appendChild(del);
+
+            row.appendChild(name);
+            row.appendChild(path);
+            row.appendChild(acts);
+            box.appendChild(row);
+          });
+        }
+
+        $('ghSave').addEventListener('click', function () {
+          var name = $('ghName').value.trim();
+          var url = $('ghUrl').value.trim();
+          if (!url) { setStatus('Paste a GitHub file or folder link above first.', true); return; }
+          if (!name) { setStatus('Give the link a name first.', true); return; }
+          setStatus('saving...');
+          try {
+            renderList(saveLocalLink(name, url));
+            $('ghName').value = '';
+            setStatus('saved ' + name + ' in this browser');
+          } catch (err) { fail(err); }
+        });
+
+        /* ----- data management ----- */
+        // Every page opened from this viewer shares one browser storage area. The data is read and
+        // written through a helper tab, because that is the same context the pages themselves run in.
+        var MAIN_SUB = $('sub').textContent;
+        var dataBusy = false;
+        var importFile = null;
+        var CHUNK = 0x8000;
+        var VIEWS = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array',
+                     'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'DataView'];
+
+        function tagOf(v) { return Object.prototype.toString.call(v).slice(8, -1); }
+        function fmt(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' kb'; }
+        function say(tab, msg) { try { tab.document.body.textContent = '> ' + msg; } catch (e) { /* ignore */ } }
+        function dlog(msg, isErr) {
+          var line = document.createElement('div');
+          line.textContent = '> ' + msg;
+          if (isErr) line.className = 'err';
+          $('dataLog').appendChild(line);
+        }
+        function setDataBusy(b) {
+          dataBusy = b;
+          ['exportBtn', 'importBtn', 'restoreBtn', 'cancelBtn', 'clearBtn', 'backBtn'].forEach(function (id) { $(id).disabled = b; });
+        }
+        function cancelImport() {
+          importFile = null;
+          $('importBox').hidden = true;
+          $('importInput').value = '';
+        }
+        function showView(name) {
+          cancelImport();
+          disarmClear();
+          $('dataLog').textContent = '';
+          $('viewMain').hidden = name !== 'main';
+          $('viewData').hidden = name !== 'data';
+          $('viewFolder').hidden = name !== 'folder';
+          if (name !== 'folder') folderToken++;
+          $('sub').textContent = name === 'data' ? 'export or import saved data'
+                               : name === 'folder' ? 'browse a github folder' : MAIN_SUB;
+          setStatus('ready');
+        }
+
+        /* Binary-safe encoding: IndexedDB can hold buffers, blobs, dates, maps and sets, which plain JSON can't. */
+        function bytesToB64(bytes) {
+          var out = [];
+          for (var i = 0; i < bytes.length; i += CHUNK) {
+            out.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
+          }
+          return btoa(out.join(''));
+        }
+        function b64ToBytes(W, b64) {
+          var bin = atob(b64), bytes = new W.Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return bytes;
+        }
+
+        async function enc(v) {
+          var type = typeof v;
+          if (v === undefined) return { $t: 'undef' };
+          if (v === null || type === 'string' || type === 'boolean') return v;
+          if (type === 'number') return isFinite(v) ? v : { $t: 'num', v: String(v) };
+          if (type === 'bigint') return { $t: 'big', v: v.toString() };
+
+          var tag = tagOf(v);
+          if (tag === 'Date') return { $t: 'date', v: v.getTime() };
+          if (tag === 'ArrayBuffer') return { $t: 'ab', v: bytesToB64(new Uint8Array(v)) };
+          if (ArrayBuffer.isView(v)) {
+            return { $t: 'view', c: tag, v: bytesToB64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
+          }
+          if (tag === 'Blob' || tag === 'File') {
+            return { $t: 'blob', type: v.type, v: bytesToB64(new Uint8Array(await v.arrayBuffer())) };
+          }
+          if (tag === 'Map') {
+            var pairs = [], entries = Array.from(v.entries());
+            for (var m = 0; m < entries.length; m++) pairs.push([await enc(entries[m][0]), await enc(entries[m][1])]);
+            return { $t: 'map', v: pairs };
+          }
+          if (tag === 'Set') {
+            var items = [], vals = Array.from(v.values());
+            for (var s = 0; s < vals.length; s++) items.push(await enc(vals[s]));
+            return { $t: 'set', v: items };
+          }
+          if (Array.isArray(v)) {
+            var arr = [];
+            for (var i = 0; i < v.length; i++) arr.push(await enc(v[i]));
+            return arr;
+          }
+          var obj = {}, keys = Object.keys(v);
+          for (var k = 0; k < keys.length; k++) obj[keys[k]] = await enc(v[keys[k]]);
+          return ('$t' in obj) ? { $t: 'obj', v: obj } : obj;
+        }
+
+        function decProps(W, src) {
+          var o = {};
+          Object.keys(src).forEach(function (k) { o[k] = dec(W, src[k]); });
+          return o;
+        }
+        function dec(W, v) {
+          if (v === null || typeof v !== 'object') return v;
+          if (Array.isArray(v)) return v.map(function (x) { return dec(W, x); });
+          switch (v.$t) {
+            case undefined: return decProps(W, v);
+            case 'undef': return undefined;
+            case 'num': return Number(v.v);
+            case 'big': return BigInt(v.v);
+            case 'date': return new W.Date(v.v);
+            case 'ab': return b64ToBytes(W, v.v).buffer;
+            case 'view':
+              if (VIEWS.indexOf(v.c) === -1) throw new Error('The backup contains an unknown data type (' + v.c + ').');
+              return new W[v.c](b64ToBytes(W, v.v).buffer);
+            case 'blob': return new W.Blob([b64ToBytes(W, v.v)], { type: v.type });
+            case 'map':
+              var map = new W.Map();
+              v.v.forEach(function (p) { map.set(dec(W, p[0]), dec(W, p[1])); });
+              return map;
+            case 'set':
+              var set = new W.Set();
+              v.v.forEach(function (x) { set.add(dec(W, x)); });
+              return set;
+            case 'obj': return decProps(W, v.v);
+            default: return decProps(W, v);
+          }
+        }
+
+        /* IndexedDB helpers (all run against the helper tab's window) */
+        function openDb(W, name) {
+          return new Promise(function (resolve, reject) {
+            var req = W.indexedDB.open(name);
+            req.onsuccess = function () { resolve(req.result); };
+            req.onerror = function () { reject(req.error); };
+          });
+        }
+        function readStore(db, name) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(name, 'readonly'), st = tx.objectStore(name);
+            var meta = { keyPath: st.keyPath, autoIncrement: st.autoIncrement, indexes: [] };
+            Array.prototype.forEach.call(st.indexNames, function (n) {
+              var ix = st.index(n);
+              meta.indexes.push({ name: n, keyPath: ix.keyPath, unique: ix.unique, multiEntry: ix.multiEntry });
+            });
+            var keysReq = st.getAllKeys(), valsReq = st.getAll();
+            tx.oncomplete = function () { meta.keys = keysReq.result; meta.values = valsReq.result; resolve(meta); };
+            tx.onerror = tx.onabort = function () { reject(tx.error || new Error('Could not read ' + name)); };
+          });
+        }
+        function deleteDb(W, name) {
+          return new Promise(function (resolve, reject) {
+            var req = W.indexedDB.deleteDatabase(name);
+            req.onsuccess = function () { resolve(); };
+            req.onerror = function () { reject(req.error); };
+            req.onblocked = function () { dlog('"' + name + '" is in use. Close any open game tabs to continue.', true); };
+          });
+        }
+        function createDb(W, db) {
+          return new Promise(function (resolve, reject) {
+            var req = W.indexedDB.open(db.name, db.version || 1);
+            req.onupgradeneeded = function () {
+              (db.stores || []).forEach(function (s) {
+                var st = req.result.createObjectStore(s.name, { keyPath: s.keyPath, autoIncrement: !!s.autoIncrement });
+                (s.indexes || []).forEach(function (ix) {
+                  st.createIndex(ix.name, ix.keyPath, { unique: !!ix.unique, multiEntry: !!ix.multiEntry });
+                });
+              });
+            };
+            req.onsuccess = function () { resolve(req.result); };
+            req.onerror = function () { reject(req.error); };
+          });
+        }
+        async function writeStore(W, idb, s) {
+          var inline = s.keyPath !== null && s.keyPath !== undefined;
+          var recs = s.records || [];
+          for (var i = 0; i < recs.length; i += 50) {
+            await new Promise(function (resolve, reject) {
+              var tx = idb.transaction(s.name, 'readwrite'), st = tx.objectStore(s.name);
+              recs.slice(i, i + 50).forEach(function (r) {
+                var val = dec(W, r.v);
+                if (inline) st.put(val); else st.put(val, dec(W, r.k));
+              });
+              tx.oncomplete = function () { resolve(); };
+              tx.onerror = tx.onabort = function () { reject(tx.error || new Error('Could not write ' + s.name)); };
+            });
+          }
+          return recs.length;
+        }
+
+        /* Export: returns the backup as an array of string parts, so a big save never becomes one giant string. */
+        async function exportData(W) {
+          var ls = {};
+          try {
+            for (var i = 0; i < W.localStorage.length; i++) {
+              var key = W.localStorage.key(i);
+              ls[key] = W.localStorage.getItem(key);
+            }
+          } catch (e) {
+            throw new Error('Browser storage is blocked. Allow site data for this browser and try again.');
+          }
+          dlog('localStorage: ' + Object.keys(ls).length + ' keys');
+
+          if (!W.indexedDB || !W.indexedDB.databases) {
+            throw new Error('This browser can\'t list IndexedDB databases. Use a recent Chrome or Edge.');
+          }
+          var dbs = await W.indexedDB.databases();
+          var parts = ['{"format":"html-viewer-data","version":1,"exportedAt":' + JSON.stringify(new Date().toISOString()) +
+                       ',"localStorage":' + JSON.stringify(ls) + ',"indexedDB":['];
+
+          for (var d = 0; d < dbs.length; d++) {
+            var db = await openDb(W, dbs[d].name);
+            var names = Array.prototype.slice.call(db.objectStoreNames), count = 0;
+            say(W, 'reading ' + db.name + '...');
+            parts.push((d ? ',' : '') + '{"name":' + JSON.stringify(db.name) + ',"version":' + db.version + ',"stores":[');
+            for (var s = 0; s < names.length; s++) {
+              var st = await readStore(db, names[s]);
+              parts.push((s ? ',' : '') + '{"name":' + JSON.stringify(names[s]) + ',"keyPath":' + JSON.stringify(st.keyPath) +
+                         ',"autoIncrement":' + st.autoIncrement + ',"indexes":' + JSON.stringify(st.indexes) + ',"records":[');
+              for (var r = 0; r < st.values.length; r++) {
+                parts.push((r ? ',' : '') + JSON.stringify({ k: await enc(st.keys[r]), v: await enc(st.values[r]) }));
+              }
+              count += st.values.length;
+              parts.push(']}');
+            }
+            db.close();
+            parts.push(']}');
+            dlog('db ' + dbs[d].name + ': ' + names.length + ' stores, ' + count + ' records');
+          }
+          parts.push(']}');
+          return parts;
+        }
+
+        // Runs in the helper tab so the download isn't blocked by the sidebar's sandbox.
+        function downloadJson(W, parts, filename) {
+          var blob = new W.Blob(parts, { type: 'application/json' });
+          var a = W.document.createElement('a');
+          a.href = W.URL.createObjectURL(blob);
+          a.download = filename;
+          a.textContent = 'download ' + filename;
+          a.style.cssText = 'display:block;margin-top:12px;color:#3ddc6e';
+          W.document.body.appendChild(a);
+          a.click();
+          return blob.size;
+        }
+
+        async function importData(W, data) {
+          var ls = data.localStorage || {}, keys = Object.keys(ls), failed = 0;
+          keys.forEach(function (k) {
+            try { W.localStorage.setItem(k, ls[k]); } catch (e) { failed++; }
+          });
+          dlog('localStorage: ' + (keys.length - failed) + ' of ' + keys.length + ' keys restored', failed > 0);
+
+          var dbs = Array.isArray(data.indexedDB) ? data.indexedDB : [];
+          for (var d = 0; d < dbs.length; d++) {
+            var db = dbs[d], stores = db.stores || [], count = 0;
+            say(W, 'restoring ' + db.name + '...');
+            await deleteDb(W, db.name);
+            var idb = await createDb(W, db);
+            for (var s = 0; s < stores.length; s++) count += await writeStore(W, idb, stores[s]);
+            idb.close();
+            dlog('db ' + db.name + ': ' + stores.length + ' stores, ' + count + ' records');
+          }
+        }
+
+        function parseBackup(text) {
+          var data;
+          try { data = JSON.parse(text); } catch (e) { throw new Error('That file isn\'t valid JSON.'); }
+          if (!data || data.format !== 'html-viewer-data' || data.version !== 1) {
+            throw new Error('That isn\'t a backup made by this viewer.');
+          }
+          return data;
+        }
+
+        $('dataBtn').addEventListener('click', function () { showView('data'); });
+        $('backBtn').addEventListener('click', function () { if (!dataBusy) showView('main'); });
+
+        $('exportBtn').addEventListener('click', function () {
+          if (dataBusy) return;
+          var tab = openBlankTab();
+          if (!tab) return;
+          $('dataLog').textContent = '';
+          setDataBusy(true);
+          setStatus('exporting...');
+          say(tab, 'exporting...');
+          exportData(tab).then(function (parts) {
+            var name = 'html-viewer-data.json';
+            say(tab, 'export complete. If the download does not start, use the link below, then close this tab.');
+            var size = downloadJson(tab, parts, name);
+            dlog('saved ' + name + ' (' + fmt(size) + ')');
+            setStatus('export complete');
+          }).catch(function (err) {
+            try { tab.close(); } catch (e) { /* ignore */ }
+            dlog((err && err.message) || String(err), true);
+            setStatus('export failed', true);
+          }).then(function () { setDataBusy(false); });
+        });
+
+        $('importBtn').addEventListener('click', function () { if (!dataBusy) $('importInput').click(); });
+        $('importInput').addEventListener('change', function (e) {
+          var file = e.target.files[0];
+          if (!file) return;
+          importFile = file;
+          $('importName').textContent = file.name + ' (' + fmt(file.size) + ')';
+          $('importBox').hidden = false;
+          setStatus('backup selected. Restore to apply it.');
+        });
+        $('cancelBtn').addEventListener('click', function () { cancelImport(); setStatus('ready'); });
+
+        $('restoreBtn').addEventListener('click', function () {
+          if (dataBusy || !importFile) return;
+          var file = importFile;
+          var tab = openBlankTab();
+          if (!tab) return;
+          $('dataLog').textContent = '';
+          setDataBusy(true);
+          setStatus('importing...');
+          say(tab, 'reading ' + file.name + '...');
+          file.text().then(function (text) {
+            return importData(tab, parseBackup(text));
+          }).then(function () {
+            setStatus('import complete');
+            say(tab, 'import complete');
+            setTimeout(function () { try { tab.close(); } catch (e) { /* ignore */ } }, 600);
+            cancelImport();
+          }).catch(function (err) {
+            try { tab.close(); } catch (e) { /* ignore */ }
+            dlog((err && err.message) || String(err), true);
+            setStatus('import failed', true);
+          }).then(function () { setDataBusy(false); });
+        });
+
+        /* Clear: erases the shared storage that every page opened from this viewer uses. */
+        var clearArmed = false, clearTimer;
+        function disarmClear() {
+          clearArmed = false;
+          clearTimeout(clearTimer);
+          var btn = $('clearBtn');
+          btn.textContent = 'Clear';
+          btn.classList.remove('armed');
+        }
+        async function clearData(W) {
+          try {
+            var n = W.localStorage.length;
+            W.localStorage.clear();
+            dlog('localStorage: ' + n + ' keys cleared');
+          } catch (e) {
+            throw new Error('Browser storage is blocked. Allow site data for this browser and try again.');
+          }
+          if (!W.indexedDB || !W.indexedDB.databases) {
+            throw new Error('This browser can\'t list IndexedDB databases. Use a recent Chrome or Edge.');
+          }
+          var dbs = await W.indexedDB.databases();
+          for (var i = 0; i < dbs.length; i++) {
+            say(W, 'deleting ' + dbs[i].name + '...');
+            await deleteDb(W, dbs[i].name);
+            dlog('db ' + dbs[i].name + ' deleted');
+          }
+        }
+
+        $('clearBtn').addEventListener('click', function () {
+          if (dataBusy) return;
+          if (!clearArmed) {
+            clearArmed = true;
+            $('clearBtn').textContent = 'Sure? This erases all saved data';
+            $('clearBtn').classList.add('armed');
+            clearTimer = setTimeout(disarmClear, 3500);
+            setStatus('export first if you want a copy. click again to clear.');
+            return;
+          }
+          disarmClear();
+          var tab = openBlankTab();
+          if (!tab) return;
+          $('dataLog').textContent = '';
+          setDataBusy(true);
+          setStatus('clearing...');
+          say(tab, 'clearing...');
+          clearData(tab).then(function () {
+            setStatus('cleared');
+            try { tab.close(); } catch (e) { /* ignore */ }
+          }).catch(function (err) {
+            try { tab.close(); } catch (e) { /* ignore */ }
+            dlog((err && err.message) || String(err), true);
+            setStatus('clear failed', true);
+          }).then(function () { setDataBusy(false); });
+        });
+        renderList(getLocalSavedLinks());
+      })();
+    </script>
+  </body>
+</html>
