@@ -19,7 +19,7 @@
   var serverOffsetPromise = null;
 
   function cleanText(value, max) {
-    return String(value || '').replace(/[\\s\\u0000-\\u001f\\u007f]+/g, ' ').trim().slice(0, max);
+    return String(value || '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
   }
 
   function configError() {
@@ -148,8 +148,8 @@
 
   function messageSignature(messages) {
     return hashString(messages.map(function (m) {
-      return m.id + (m.ed ? '*' : '') + m.u + '\\u0001' + m.m;
-    }).join('\\u0002'));
+      return m.id + (m.ed ? '*' : '') + m.u + '\u0001' + m.m;
+    }).join('\u0002'));
   }
 
   function appendMessage(ctx, username, message) {
@@ -157,7 +157,7 @@
     message = cleanText(message, 300);
     if (!username) return Promise.reject(new Error('Pick a username first.'));
     if (!message) return Promise.reject(new Error('Write a message first.'));
-    if (/^\\[\\[i:[a-z0-9]{10,16}\\]\\]$/i.test(message)) {
+    if (/^\[\[i:[a-z0-9]{10,16}\]\]$/i.test(message)) {
       return Promise.reject(new Error('Pictures must be sent using the picture button.'));
     }
 
