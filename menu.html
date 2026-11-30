@@ -615,7 +615,6 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/local-api.js"></script>
 <script src="js/firebase-adapter.js?v=20261130-claimname-3"></script>
-<script>document.currentScript.previousElementSibling.dataset.loaded = "true";</script>
 <script>
 (function () {
   'use strict';
@@ -656,10 +655,10 @@
         var api = window.HV_API;
         if (!api || typeof api[fn] !== 'function') {
           var adapterScript = document.querySelector('script[src*="firebase-adapter.js"]');
-          var loaded = adapterScript && adapterScript.dataset.loaded === 'true';
+          var scriptUrl = adapterScript ? adapterScript.src : 'missing script tag';
           throw new Error(
-            'The Firebase chat adapter did not load the "' + fn + '" function. ' +
-            'Reload the page. If this keeps happening, check that js/firebase-adapter.js is loading from GitHub Pages.'
+            'The Firebase chat adapter is missing "' + fn + '". Script: ' + scriptUrl +
+            '. Reload this GitHub Pages page so it loads the latest adapter.'
           );
         }
         resolve(api[fn].apply(api, args));
