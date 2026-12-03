@@ -127,10 +127,19 @@
     return username;
   }
 
-  function accountEmail(username) {
-    // Firebase Email/Password requires an email-shaped identifier. This private alias
-    // lets the visible account flow use username + password without collecting email.
-    return cleanUsername(username) + '@chatroom-b558b.firebaseapp.com';
+  function accountEmail(username, emailAddress) {
+    username = cleanUsername(username);
+    // Garfield uses the email entered in the account form. It is stored by Firebase Auth,
+    // not copied into the public profile or this public repository.
+    if (username === 'garfield') {
+      var email = String(emailAddress || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Enter the email address for the Garfield account.');
+      }
+      return email;
+    }
+    // Regular accounts use private Firebase email-shaped aliases.
+    return username + '@chatroom-b558b.firebaseapp.com';
   }
 
   function usernameKey(username) {
@@ -145,6 +154,7 @@
         description: '',
         avatarB64: '',
         notifyChat: false,
+        emailVerified: false,
         role: 'guest',
         signedIn: false
       });
@@ -155,7 +165,7 @@
     ]).then(function (snaps) {
       var data = snaps[0].val() || {};
       var roleData = snaps[1].val() || {};
-      var role = user.uid === OWNER_UID && OWNER_UID ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : 'user');
+      var role = user.uid === OWNER_UID && OWNER_UID && user.emailVerified === true ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : 'user');
       return {
         uid: user.uid,
         username: cleanText(data.username, 20),
@@ -164,6 +174,7 @@
         avatarMime: data.avatarMime || '',
         chatName: cleanText(data.chatName || data.username, 20),
         notifyChat: data.notifyChat === true,
+        emailVerified: user.emailVerified === true,
         role: role,
         signedIn: true
       };
@@ -173,7 +184,9 @@
   function requireRole(ctx, allowModerator) {
     var user = authenticatedUser(ctx);
     return ctx.db.ref(ROLES_PATH + '/' + user.uid).once('value').then(function (snapshot) {
-      var role = user.uid === OWNER_UID && OWNER_UID ? 'owner' : ((snapshot.val() || {}).role || 'user');
+      var isOwnerUid = !!(OWNER_UID && user.uid === OWNER_UID);
+      if (isOwnerUid && user.emailVerified !== true) throw new Error('Verify the Garfield account email before using owner permissions.');
+      var role = isOwnerUid ? 'owner' : ((snapshot.val() || {}).role || 'user');
       if (role !== 'owner' && !(allowModerator && role === 'moderator')) {
         throw new Error('You do not have permission to do that.');
       }
@@ -205,14 +218,14 @@
     });
   }
 
-  function accountCreate(ctx, username, password) {
+  function accountCreate(ctx, username, password, emailAddress) {
     username = cleanUsername(username);
     password = String(password || '');
     if (password.length < 8 || password.length > 128) {
       throw new Error('Passwords must be at least 8 characters long.');
     }
     var auth = ctx.auth;
-    var credential = firebase.auth.EmailAuthProvider.credential(accountEmail(username), password);
+    var credential = firebase.auth.EmailAuthProvider.credential(accountEmail(username, emailAddress), password);
     var current = auth.currentUser;
     var create = current && current.isAnonymous
       ? current.linkWithCredential(credential)
@@ -231,7 +244,16 @@
           createdAt: firebase.database.ServerValue.TIMESTAMP
         });
       }).then(function () {
-        return accountProfile(ctx, user);
+        return accountProfile(ctx, user).then(function (profile) {
+          if (username !== 'garfield' || user.emailVerified === true) return profile;
+          return user.sendEmailVerification().then(function () {
+            profile.verificationSent = true;
+            return profile;
+          }).catch(function () {
+            profile.verificationSent = false;
+            return profile;
+          });
+        });
       }).catch(function (err) {
         return ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username)).remove().catch(function () {}).then(function () {
           if (user && user.isAnonymous === false) return user.delete().catch(function () {});
@@ -240,11 +262,11 @@
     });
   }
 
-  function accountSignIn(ctx, username, password) {
+  function accountSignIn(ctx, username, password, emailAddress) {
     username = cleanUsername(username);
     password = String(password || '');
     if (!password) throw new Error('Enter your password.');
-    return ctx.auth.signInWithEmailAndPassword(accountEmail(username), password)
+    return ctx.auth.signInWithEmailAndPassword(accountEmail(username, emailAddress), password)
       .then(function (result) { return accountProfile(ctx, result.user); });
   }
 
@@ -525,7 +547,13 @@
 
   api.getMe = function () {
     return run(function (ctx) {
-      return accountProfile(ctx, ctx.auth.currentUser).then(function (profile) {
+      var user = ctx.auth.currentUser;
+      var reload = user && !user.isAnonymous
+        ? user.reload().then(function () { return user.getIdToken(true); })
+        : Promise.resolve();
+      return reload.then(function () {
+        return accountProfile(ctx, user);
+      }).then(function (profile) {
         if (!profile.signedIn || !profile.chatName) return profile;
         return claimName(ctx, profile.chatName, '').then(function () {
           return profile;
@@ -537,12 +565,26 @@
     });
   };
 
-  api.registerAccount = function (username, password) {
-    return run(function (ctx) { return accountCreate(ctx, username, password); });
+  api.registerAccount = function (username, password, emailAddress) {
+    return run(function (ctx) { return accountCreate(ctx, username, password, emailAddress); });
   };
 
-  api.signInAccount = function (username, password) {
-    return run(function (ctx) { return accountSignIn(ctx, username, password); });
+  api.signInAccount = function (username, password, emailAddress) {
+    return run(function (ctx) { return accountSignIn(ctx, username, password, emailAddress); });
+  };
+
+  api.resendOwnerVerification = function () {
+    return run(function (ctx) {
+      var user = authenticatedUser(ctx);
+      return ctx.db.ref(PROFILES_PATH + '/' + user.uid).once('value').then(function (snapshot) {
+        var profile = snapshot.val() || {};
+        if (String(profile.username || '').toLowerCase() !== 'garfield') {
+          throw new Error('Sign in to the Garfield account first.');
+        }
+        if (user.emailVerified) return { sent: false, verified: true };
+        return user.sendEmailVerification().then(function () { return { sent: true, verified: false }; });
+      });
+    });
   };
 
   api.signOutAccount = function () {
@@ -715,15 +757,23 @@
       return requireRole(ctx, false).then(function () {
         return Promise.all([
           ctx.db.ref(ROLES_PATH).once('value'),
-          OWNER_UID ? ctx.db.ref(PROFILES_PATH + '/' + OWNER_UID).once('value') : Promise.resolve(null)
+          OWNER_UID
+            ? Promise.resolve(OWNER_UID)
+            : ctx.db.ref(ACCOUNT_NAMES_PATH + '/garfield').once('value').then(function (snapshot) { return String(snapshot.val() || ''); })
         ]);
       }).then(function (snaps) {
         var roles = snaps[0].val() || {};
-        var ownerProfile = snaps[1] && snaps[1].val() || {};
-        var moderators = Object.keys(roles).filter(function (uid) {
-          return roles[uid] && roles[uid].role === 'moderator';
-        }).map(function (uid) { return cleanText(roles[uid].username, 20) || uid; });
-        return { owners: [cleanText(ownerProfile.username, 20) || 'Garfield'], moderators: moderators };
+        var ownerUid = String(snaps[1] || '');
+        var profilePromise = ownerUid
+          ? ctx.db.ref(PROFILES_PATH + '/' + ownerUid).once('value')
+          : Promise.resolve(null);
+        return profilePromise.then(function (profileSnapshot) {
+          var ownerProfile = profileSnapshot && profileSnapshot.val() || {};
+          var moderators = Object.keys(roles).filter(function (uid) {
+            return roles[uid] && roles[uid].role === 'moderator';
+          }).map(function (uid) { return cleanText(roles[uid].username, 20) || uid; });
+          return { owners: [cleanText(ownerProfile.username, 20) || 'Garfield'], moderators: moderators };
+        });
       });
     });
   };
@@ -733,7 +783,7 @@
       return requireRole(ctx, false).then(function () {
         return lookupAccount(ctx, username);
       }).then(function (account) {
-        if (account.uid === OWNER_UID) throw new Error('The owner cannot be changed into a moderator.');
+        if (account.uid === OWNER_UID || account.username === 'garfield') throw new Error('The owner cannot be changed into a moderator.');
         var ref = ctx.db.ref(ROLES_PATH + '/' + account.uid);
         return (enabled
           ? ref.set({ role: 'moderator', username: account.username })
@@ -764,7 +814,7 @@
               e: cleanText(ban.username, 20) || uid,
               until: Number(ban.until) || 0,
               by: cleanText((bySnap.val() || {}).username, 20),
-              role: uid === OWNER_UID ? 'owner' : ((roles[uid] || {}).role || 'user')
+              role: uid === OWNER_UID || String(ban.username || '').toLowerCase() === 'garfield' ? 'owner' : ((roles[uid] || {}).role || 'user')
             };
           });
         }));
@@ -779,7 +829,7 @@
       return requireRole(ctx, true).then(function (actor) {
         return lookupAccount(ctx, username).then(function (target) {
           return ctx.db.ref(ROLES_PATH + '/' + target.uid).once('value').then(function (roleSnap) {
-            var targetRole = target.uid === OWNER_UID ? 'owner' : ((roleSnap.val() || {}).role || 'user');
+            var targetRole = target.uid === OWNER_UID || target.username === 'garfield' ? 'owner' : ((roleSnap.val() || {}).role || 'user');
             if (targetRole === 'owner') throw new Error('The owner cannot be banned.');
             if (actor.role === 'moderator' && targetRole === 'moderator') throw new Error('Moderators cannot ban other moderators.');
             var until = minutes === 0 ? 0 : Date.now() + minutes * 60000;
