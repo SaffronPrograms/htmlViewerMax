@@ -2453,7 +2453,7 @@
       claimedChatName = name;
       return refreshMe();
     }).then(function () {
-      if (!me.signedIn) throw new Error('The anonymous chat session is not ready. Reload and try again.');
+      if (!me.signedIn) throw new Error('The account session is not ready. Reload and try again.');
       chatEnter();
       setStatus('joined chat as ' + name);
       ping();
@@ -2535,7 +2535,7 @@
     s.className = ok ? 'ok' : '';
   }
 
-  // Filter: shows only messages whose name, email or text contains what was typed.
+  // Filter: shows only messages whose name or text contains what was typed.
   function rowMatches(row) { return !chat.q || row.classList.contains('more-row') || (row.getAttribute('data-q') || '').indexOf(chat.q) >= 0; }
   function applyFilter() {
     chat.q = $('chatFilter').value.trim().toLowerCase();
