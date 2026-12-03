@@ -3641,7 +3641,7 @@
     var g = currentGame();
     lastGame = g;
     try {
-      var onlineName = cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || me.username);
+      var onlineName = cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || '');
       var res = await call('ping', g, onlineName, usig);
       renderOnline(res.online || []);
       if (res.updates) setUpdates({ usig: res.usig, updates: res.updates });
