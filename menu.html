@@ -2378,7 +2378,7 @@
   var claimedChatName = '';
   var restoringChatName = null;
   function chatEnter() {
-    var savedName = me.signedIn ? cleanName(store.get('hvm:chat-name') || me.chatName || me.username) : '';
+    var savedName = me.signedIn ? cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || me.username) : '';
     if (savedName && claimedChatName.toLowerCase() !== savedName.toLowerCase()) {
       chat.user = '';
       $('chatJoin').hidden = false;
@@ -2394,7 +2394,7 @@
           chatEnter();
         }).catch(function (err) {
           restoringChatName = null;
-          store.del('hvm:chat-name');
+          store.del('hvm:chat-name:' + me.uid);
           $('chatName').value = savedName;
           showJoinNote((err && err.message) || String(err), true);
         });
@@ -2417,7 +2417,7 @@
       pollChat();
     } else {
       clearTimeout(chat.timer);
-      $('chatName').value = store.get('hvm:chat-name') || (me.signedIn ? (me.chatName || me.username) : '');
+      $('chatName').value = store.get('hvm:chat-name:' + me.uid) || (me.signedIn ? (me.chatName || me.username) : '');
       $('chatName').disabled = !me.signedIn;
       $('joinBtn').disabled = !me.signedIn;
       showJoinNote(joinNote(), false);
@@ -2437,10 +2437,10 @@
     }
     button.disabled = true;
     showJoinNote('Checking name availability...', false);
-    var previousName = cleanName(store.get('hvm:chat-name') || me.chatName || me.username);
+    var previousName = cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || me.username);
     call('claimChatName', name, previousName).then(function () {
       try {
-        localStorage.setItem('hvm:chat-name', name);
+        store.set('hvm:chat-name:' + me.uid, name);
       } catch (err) {
         throw new Error('Your browser blocked local storage. Allow site data and try again.');
       }
@@ -2488,7 +2488,7 @@
     $('renameMsg').style.color = '';
     call('claimChatName', nextName, previousName).then(function () {
       try {
-        localStorage.setItem('hvm:chat-name', nextName);
+        store.set('hvm:chat-name:' + me.uid, nextName);
       } catch (err) {
         throw new Error('Your browser blocked local storage. Allow site data and try again.');
       }
@@ -2513,7 +2513,7 @@
     if (e.key === 'Enter') renameChat();
   });
   window.addEventListener('storage', function (e) {
-    if (e.key !== 'hvm:chat-name' || !e.newValue) return;
+    if (e.key !== 'hvm:chat-name:' + me.uid || !e.newValue) return;
     var syncedName = cleanName(e.newValue);
     if (!syncedName || syncedName === chat.user) return;
     claimedChatName = syncedName;
@@ -3631,7 +3631,7 @@
     var g = currentGame();
     lastGame = g;
     try {
-      var onlineName = cleanName(store.get('hvm:chat-name') || me.name);
+      var onlineName = cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || me.username);
       var res = await call('ping', g, onlineName, usig);
       renderOnline(res.online || []);
       if (res.updates) setUpdates({ usig: res.usig, updates: res.updates });
