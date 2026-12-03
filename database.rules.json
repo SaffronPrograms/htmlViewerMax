@@ -35,7 +35,7 @@
       }
     },
     "chatMessages": {
-      ".read": "auth != null && (((!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now)) || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now)) || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))",
+      ".read": "auth != null && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))",
       ".indexOn": ["id"],
       "$messageId": {
         ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))) || (data.exists() && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')))",
@@ -93,6 +93,28 @@
         "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
         "until": { ".validate": "newData.isNumber() && newData.val() >= 0" },
         "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
+        "$other": { ".validate": false }
+      }
+    },
+    "featuredLinks": {
+      ".read": "auth != null",
+      "$linkId": {
+        ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
+        ".validate": "newData.hasChildren(['id', 'name', 'url'])",
+        "id": { ".validate": "newData.isString() && newData.val() === $linkId" },
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
+        "url": { ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val().matches(/^https:\\/\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/(blob|raw)\\/[^/]+\\/.+$/) || newData.val().matches(/^https:\\/\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/tree\\/[^/]+(\\/.*)?$/) || newData.val().matches(/^https:\\/\\/\\/raw\\.githubusercontent\\.com\\/[^/]+\\/[^/]+\\/[^/]+\\/.+$/))" },
+        "$other": { ".validate": false }
+      }
+    },
+    "siteUpdates": {
+      ".read": "auth != null",
+      "$updateId": {
+        ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
+        ".validate": "newData.hasChildren(['id', 't', 'text'])",
+        "id": { ".validate": "newData.isString() && newData.val() === $updateId" },
+        "t": { ".validate": "newData.isNumber()" },
+        "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200" },
         "$other": { ".validate": false }
       }
     },
