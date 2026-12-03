@@ -369,6 +369,14 @@
   .msg.me { align-self: flex-end; border-color: var(--accent); }
   .msg .meta { display: flex; gap: 8px; font-size: 11px; color: var(--dim); }
   .msg .who { font-weight: 700; }
+  .directory-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px dashed var(--line); }
+  .directory-row:first-child { border-top: 0; padding-top: 0; }
+  .directory-avatar { width: 42px; height: 42px; flex: none; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); background: var(--panel); }
+  .directory-initial { display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; }
+  .directory-info { min-width: 0; flex: 1; }
+  .directory-name { font-weight: 700; overflow-wrap: anywhere; }
+  .directory-description, .directory-status { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+  .directory-status.online { color: var(--accent); }
   .msg .edited { color: var(--dim); font-size: 11px; }
   .msg .acts { margin-top: 6px; }
   .badge { margin-left: 6px; padding: 0 6px; font-size: 10px; font-weight: 400; border: 1px solid var(--accent); color: var(--accent); border-radius: var(--r); }
@@ -450,6 +458,7 @@
       <button class="btn" type="button" data-go="html"><b>HTML</b><small>Open a page from a file or GitHub</small></button>
       <button class="btn" type="button" data-go="credits"><b>Credits</b><small>Who made what</small></button>
       <button class="btn" type="button" data-go="chat"><b>Chat</b><small>Talk to everyone using this script</small></button>
+      <button class="btn" type="button" data-go="people"><b>People</b><small>Browse accounts and see who is online</small></button>
       <button class="btn" type="button" data-go="data"><b>Data Management</b><small>Back up, restore or clear saved data</small></button>
       <button class="btn" type="button" data-go="staff" id="staffBtn" hidden><b>Staff</b><small>Moderators and chat bans</small></button>
       <button class="btn" type="button" data-go="settings"><b>Settings</b><small>Themes</small></button>
@@ -509,7 +518,7 @@
     <div id="banNote" class="group" hidden><h3>You are banned from chat</h3><div id="banNoteText"></div></div>
     <div id="chatJoin" class="group">
       <h3>Join chat</h3>
-      <div class="hint">Sign in through Data Management first, then choose your chat display name.</div>
+      <div class="hint">Sign in through Data Management first, then choose a chat alias. Your account name is shown in People; chat aliases are not displayed beside messages.</div>
       <button class="btn" type="button" data-go="data">Open Data Management</button>
       <input type="text" id="chatName" maxlength="20" autocomplete="nickname" placeholder="Choose a chat name">
       <button class="btn" id="joinBtn" type="button">Join chat</button>
@@ -527,7 +536,7 @@
         <button class="btn" id="renameCancelBtn" type="button">Cancel</button>
         <div class="hint" id="renameMsg"></div>
       </div>
-      <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter by name or message">
+      <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter messages">
       <div class="hint" id="filterNote" hidden></div>
       <div id="msgs" aria-live="polite" style="margin-top: 10px;"></div>
       <div id="stickerPanel" class="stickers" hidden></div>
@@ -538,6 +547,15 @@
         <input type="file" id="imgInput" accept="image/png,image/jpeg,image/gif,.png,.jpg,.jpeg,.gif" multiple hidden>
         <button class="btn" id="sendBtn" type="button">Send</button>
       </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-people" hidden>
+    <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>People</h2></div>
+    <div class="group">
+      <h3>Community</h3>
+      <div class="hint">Account names and public profile details are shown here. Your separate chat alias is not shown beside messages.</div>
+      <div id="peopleList" style="margin-top: 10px;"><div class="empty">Loading people...</div></div>
     </div>
   </section>
 
@@ -676,7 +694,7 @@
 <script src="js/site-config.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/local-api.js"></script>
-<script src="js/firebase-adapter.js?v=20261203-garfield-email-2"></script>
+<script src="js/firebase-adapter.js?v=20261203-people-directory-1"></script>
 <script>
 (function () {
   'use strict';
@@ -788,6 +806,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.hidden = v.id !== 'v-' + name; });
     if (name === 'html') { showFolder(false); refreshLinks(); }
     if (name === 'chat') chatEnter();
+    if (name === 'people') loadPeople();
     if (name === 'staff') loadStaff();
     if (name === 'settings') syncProfileEditor();
     if (name === 'home' || name === 'html') refreshMe();
@@ -2601,15 +2620,14 @@
     var stk = stickerOf(m.m), pic = imageIdOf(m.m);
     var row = document.createElement('div');
     row.className = 'msg' + (m.u === chat.user ? ' me' : '') + (stk ? ' sticker' : '');
-    row.setAttribute('data-q', (m.u + ' ' + (m.e || '') + ' ' + (stk ? 'sticker ' + stk.name : pic ? 'picture image' : m.m)).toLowerCase());
+    row.setAttribute('data-q', (stk ? 'sticker ' + stk.name : pic ? 'picture image' : m.m).toLowerCase());
     var meta = document.createElement('div'); meta.className = 'meta';
-    var who = document.createElement('span'); who.className = 'who'; who.textContent = m.u;
     if (m.r) {
       var badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = m.r;
-      who.appendChild(badge);
+      meta.appendChild(badge);
     }
     var when = document.createElement('span'); when.textContent = new Date(m.id).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    meta.appendChild(who); meta.appendChild(when);
+    meta.appendChild(when);
     row.appendChild(meta);
     var profile = m.uid && chat.profiles[m.uid] ? chat.profiles[m.uid] : null;
     if (profile && profile.avatarB64) {
@@ -2656,11 +2674,10 @@
     var stk = stickerOf(p.m), pic = imageIdOf(p.m);
     var row = document.createElement('div');
     row.className = 'msg me pending' + (stk ? ' sticker' : '') + (p.state === 'failed' ? ' failed' : '');
-    row.setAttribute('data-q', (p.u + ' ' + (stk ? 'sticker ' + stk.name : pic ? 'picture image' : p.m)).toLowerCase());
+    row.setAttribute('data-q', (stk ? 'sticker ' + stk.name : pic ? 'picture image' : p.m).toLowerCase());
     var meta = document.createElement('div'); meta.className = 'meta';
-    var who = document.createElement('span'); who.className = 'who'; who.textContent = p.u;
     var st = document.createElement('span'); st.textContent = p.state === 'failed' ? 'not sent' : 'sending...';
-    meta.appendChild(who); meta.appendChild(st);
+    meta.appendChild(st);
     row.appendChild(meta);
     var body = document.createElement('div'); body.className = 'body';
     if (stk) body.appendChild(stickerImg(stk, 'sticker-img')); else if (pic) body.appendChild(imageBox(pic)); else body.textContent = p.m;
@@ -3679,6 +3696,83 @@
     $('onlineTitle').textContent = 'Online';
   }
 
+  var peopleLoading = false;
+  function renderPeople(people) {
+    var box = $('peopleList');
+    box.textContent = '';
+    if (!people.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No registered accounts yet.';
+      box.appendChild(empty);
+      return;
+    }
+    people.forEach(function (person) {
+      var row = document.createElement('div');
+      row.className = 'directory-row';
+      var avatar;
+      if (person.avatarB64) {
+        avatar = document.createElement('img');
+        avatar.src = 'data:' + (person.avatarMime || 'image/jpeg') + ';base64,' + person.avatarB64;
+        avatar.alt = '';
+      } else {
+        avatar = document.createElement('div');
+        avatar.className = 'directory-avatar directory-initial';
+        avatar.textContent = String(person.username || '?').charAt(0).toUpperCase();
+      }
+      avatar.classList.add('directory-avatar');
+      row.appendChild(avatar);
+      var info = document.createElement('div');
+      info.className = 'directory-info';
+      var name = document.createElement('div');
+      name.className = 'directory-name';
+      name.textContent = person.username;
+      if (person.role) {
+        var badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = person.role;
+        name.appendChild(badge);
+      }
+      info.appendChild(name);
+      if (person.description) {
+        var description = document.createElement('div');
+        description.className = 'directory-description';
+        description.textContent = person.description;
+        info.appendChild(description);
+      }
+      var status = document.createElement('div');
+      status.className = 'directory-status' + (person.online ? ' online' : '');
+      status.textContent = person.online
+        ? (person.game ? 'Online · Playing ' + person.game : 'Online · In the menu')
+        : 'Offline';
+      info.appendChild(status);
+      row.appendChild(info);
+      box.appendChild(row);
+    });
+  }
+
+  async function loadPeople() {
+    if (peopleLoading) return;
+    var box = $('peopleList');
+    if (!me.signedIn) {
+      box.textContent = 'Sign in to browse people.';
+      return;
+    }
+    peopleLoading = true;
+    try {
+      var result = await call('getPeople');
+      renderPeople(result.people || []);
+    } catch (err) {
+      box.textContent = '';
+      var problem = document.createElement('div');
+      problem.className = 'empty err';
+      problem.textContent = (err && err.message) || String(err);
+      box.appendChild(problem);
+    } finally {
+      peopleLoading = false;
+    }
+  }
+
   async function ping() {
     if (pinging) return;
     if (!me.signedIn) {
@@ -3703,6 +3797,7 @@
     }
   }
   setInterval(ping, 20000);   // heartbeat; people drop off the list ~100 s after their menu tab closes
+  setInterval(function () { if (view === 'people') loadPeople(); }, 20000);
   setInterval(function () { if (currentGame() !== lastGame) ping(); }, 2000);   // game opened or closed
 
   function fmtDay(t) { return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }); }
