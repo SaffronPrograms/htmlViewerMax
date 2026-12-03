@@ -1,7 +1,7 @@
 /*
  * Firebase adapter for the GitHub Pages edition.
  * Chat messages and compressed pictures are stored in Firebase Realtime Database.
- * Visitors receive an anonymous Firebase Auth session and choose a chat display name.
+ * Players sign in with a username and password and choose a separate chat display name.
  */
 (function () {
   'use strict';
