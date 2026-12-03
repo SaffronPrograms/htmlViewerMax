@@ -10,5 +10,5 @@ window.HV_FIREBASE_CONFIG = {
   messagingSenderId: "978167491288",
   appId: "1:978167491288:web:c53ce52adfae5cc3c285ad",
   measurementId: "G-H9XSM5XHCB",
-  ownerUid: "" // Fill in Garfield account UID after registration.
+  ownerUid: "" // Set this to Garfield's Firebase Authentication UID after registration and email verification.
 };
