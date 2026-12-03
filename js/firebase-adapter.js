@@ -735,16 +735,22 @@
         ]);
       }).then(function (snaps) {
         var bans = snaps[0].val() || {}, roles = snaps[1].val() || {};
-        return Object.keys(bans).map(function (uid) {
+        var active = Object.keys(bans).filter(function (uid) {
+          var until = Number((bans[uid] || {}).until) || 0;
+          return !until || until > Date.now();
+        });
+        return Promise.all(active.map(function (uid) {
           var ban = bans[uid] || {};
-          return {
-            uid: uid,
-            e: cleanText(ban.username, 20) || uid,
-            until: Number(ban.until) || 0,
-            by: cleanText(ban.by, 20),
-            role: uid === OWNER_UID ? 'owner' : ((roles[uid] || {}).role || 'user')
-          };
-        }).filter(function (ban) { return !ban.until || ban.until > Date.now(); });
+          return ctx.db.ref(PROFILES_PATH + '/' + String(ban.by || '')).once('value').then(function (bySnap) {
+            return {
+              uid: uid,
+              e: cleanText(ban.username, 20) || uid,
+              until: Number(ban.until) || 0,
+              by: cleanText((bySnap.val() || {}).username, 20),
+              role: uid === OWNER_UID ? 'owner' : ((roles[uid] || {}).role || 'user')
+            };
+          });
+        }));
       });
     });
   };
