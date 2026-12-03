@@ -646,6 +646,12 @@
       <div class="hint">Notifications appear in game tabs opened by this HTML Viewer. They do not interrupt gameplay.</div>
     </div>
     <div class="group">
+      <h3>Cloud backup</h3>
+      <label class="setting-check"><input type="checkbox" id="autoCloudSaveToggle"> Automatically save browser data to your cloud account</label>
+      <div class="hint">When enabled, this viewer checks for changes every 5 minutes while the menu is open and you are signed in. This setting is saved on this browser. On a browser that has not made a backup before, auto-save will not replace an existing cloud backup until you make one manual save.</div>
+      <div class="hint" id="autoCloudSaveStatus">Sign in to manage automatic cloud saves.</div>
+    </div>
+    <div class="group">
       <h3>Theme</h3>
       <div id="themes"></div>
     </div>
@@ -689,7 +695,13 @@
   var LAUNCH_COUNTDOWN = 3; // seconds shown in the loading tab before a page opens (0 = open right away)
   // Chat polling (milliseconds). Fast while people are talking, slower when it is quiet, slowest when the tab is hidden.
   var POLL = { fast: 800, normal: 2500, slow: 6000, hidden: 10000, fastFor: 45000, slowAfter: 180000 };
-  var KEY = { theme: 'hvm:theme' };
+  var KEY = {
+    theme: 'hvm:theme',
+    autoCloudSave: 'hvm:autoCloudSave',
+    autoCloudSaveFingerprint: 'hvm:autoCloudSaveFingerprint:'
+  };
+  var AUTO_CLOUD_SAVE_INTERVAL = 5 * 60 * 1000;
+  var autoCloudSaveTimer = null;
   var $ = function (id) { return document.getElementById(id); };
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   var store = {
@@ -770,6 +782,7 @@
       };
       applyRole();
       syncAccountPanels();
+      syncAutoCloudSaveSetting();
       syncProfileEditor();
       startChatNotificationListener();
       if (!me.signedIn && view !== 'data') show('data');
@@ -3090,25 +3103,97 @@
     })();
   }
 
-  $('cloudSaveBtn').addEventListener('click', function () {
-    if (dataBusy || !me.signedIn) return;
-    dataBusy = true; setDataBusy(true);
-    $('cloudStatus').textContent = 'Collecting browser data...';
-    exportData().then(cloudBytes).then(function (backup) {
-      $('cloudStatus').textContent = 'Uploading ' + backup.chunks.length + ' data chunks...';
-      return call('saveCloudBackup', backup.chunks, {
+  function autoCloudSaveFingerprint(parts) {
+    // A pair of rolling hashes is used only for change detection, not for security.
+    var a = 2166136261, b = 0x9e3779b9, length = 0;
+    for (var i = 0; i < parts.length; i++) {
+      var part = String(parts[i]);
+      for (var j = 0; j < part.length; j++) {
+        var code = part.charCodeAt(j);
+        a = Math.imul(a ^ code, 16777619);
+        b = Math.imul(b ^ (code + (length & 255)), 2246822519);
+        length++;
+      }
+    }
+    return length.toString(36) + '-' + (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36);
+  }
+
+  function setCloudSaveStatus(message, isError) {
+    $('cloudStatus').textContent = message;
+    $('cloudStatus').style.color = isError ? 'var(--err)' : '';
+    $('autoCloudSaveStatus').textContent = message;
+    $('autoCloudSaveStatus').style.color = isError ? 'var(--err)' : '';
+  }
+
+  function syncAutoCloudSaveSetting() {
+    var enabled = store.get(KEY.autoCloudSave) === '1';
+    $('autoCloudSaveToggle').checked = enabled;
+    $('autoCloudSaveToggle').disabled = !me.signedIn;
+    if (enabled && me.signedIn) {
+      if (!autoCloudSaveTimer) {
+        autoCloudSaveTimer = window.setInterval(function () { runCloudSave(true); }, AUTO_CLOUD_SAVE_INTERVAL);
+      }
+      $('autoCloudSaveStatus').textContent = 'On — checking for changes every 5 minutes while this menu is open.';
+      $('autoCloudSaveStatus').style.color = '';
+    } else {
+      if (autoCloudSaveTimer) {
+        window.clearInterval(autoCloudSaveTimer);
+        autoCloudSaveTimer = null;
+      }
+      $('autoCloudSaveStatus').textContent = enabled
+        ? 'Enabled, but waiting for you to sign in.'
+        : 'Off.';
+      $('autoCloudSaveStatus').style.color = '';
+    }
+  }
+
+  function runCloudSave(isAutomatic) {
+    if (dataBusy || !me.signedIn || (isAutomatic && store.get(KEY.autoCloudSave) !== '1')) return Promise.resolve();
+    dataBusy = true;
+    setDataBusy(true);
+    $('cloudStatus').style.color = '';
+    setCloudSaveStatus(isAutomatic ? 'Auto-save: checking browser data...' : 'Collecting browser data...');
+
+    return exportData({ silent: !!isAutomatic }).then(async function (parts) {
+      var fingerprint = autoCloudSaveFingerprint(parts);
+      var fingerprintKey = KEY.autoCloudSaveFingerprint + me.uid;
+      var lastFingerprint = store.get(fingerprintKey);
+
+      if (isAutomatic && lastFingerprint === fingerprint) {
+        setCloudSaveStatus('Auto-save checked — no browser data changes found.');
+        return null;
+      }
+
+      if (isAutomatic && !lastFingerprint) {
+        var usage = await call('getStorageUsage');
+        if (usage.hasBackup) {
+          setCloudSaveStatus('Auto-save is waiting for a safe starting point. Use Restore from account or make one manual cloud save on this browser first.');
+          return null;
+        }
+      }
+
+      var backup = await cloudBytes(parts);
+      setCloudSaveStatus((isAutomatic ? 'Auto-save: uploading ' : 'Uploading ') + backup.chunks.length + ' data chunks...');
+      var manifest = await call('saveCloudBackup', backup.chunks, {
         originalBytes: backup.originalBytes,
         compressed: backup.compressed
       });
-    }).then(function (manifest) {
-      $('cloudStatus').textContent = 'Cloud backup saved (' + (manifest.encodedBytes / 1048576).toFixed(2) + ' MB stored).';
-      setStatus('cloud backup saved');
-      return refreshStorageUsage();
+      store.set(fingerprintKey, fingerprint);
+      setCloudSaveStatus((isAutomatic ? 'Auto-saved' : 'Cloud backup saved') +
+        ' (' + (manifest.encodedBytes / 1048576).toFixed(2) + ' MB stored).');
+      setStatus(isAutomatic ? 'automatic cloud backup saved' : 'cloud backup saved');
+      await refreshStorageUsage();
+      return manifest;
     }).catch(function (err) {
-      $('cloudStatus').textContent = (err && err.message) || String(err);
-      $('cloudStatus').style.color = 'var(--err)';
-    }).then(function () { dataBusy = false; setDataBusy(false); });
-  });
+      setCloudSaveStatus((err && err.message) || String(err), true);
+      if (!isAutomatic) fail(err);
+    }).then(function () {
+      dataBusy = false;
+      setDataBusy(false);
+    });
+  }
+
+  $('cloudSaveBtn').addEventListener('click', function () { runCloudSave(false); });
 
   $('cloudRestoreBtn').addEventListener('click', function () {
     if (dataBusy || !me.signedIn) return;
@@ -3128,7 +3213,9 @@
       var data = parseBackup(backupText);
       $('cloudStatus').textContent = 'Restoring localStorage and IndexedDB...';
       await importData(data);
-      $('cloudStatus').textContent = 'Cloud backup restored to this browser.';
+      var restoredParts = await exportData({ silent: true });
+      store.set(KEY.autoCloudSaveFingerprint + me.uid, autoCloudSaveFingerprint(restoredParts));
+      setCloudSaveStatus('Cloud backup restored to this browser.');
       setStatus('cloud backup restored');
     }).catch(function (err) {
       $('cloudStatus').textContent = (err && err.message) || String(err);
@@ -3152,6 +3239,8 @@
     $('profileImageClearBtn').disabled = !me.signedIn;
     $('profileDescription').disabled = !me.signedIn;
     $('chatNotifyToggle').disabled = !me.signedIn;
+    $('autoCloudSaveToggle').checked = store.get(KEY.autoCloudSave) === '1';
+    $('autoCloudSaveToggle').disabled = !me.signedIn;
   }
 
   function prepareAvatar(file) {
@@ -3233,6 +3322,12 @@
       $('chatNotifyToggle').checked = !enabled;
       fail(err);
     });
+  });
+  $('autoCloudSaveToggle').addEventListener('change', function () {
+    var enabled = $('autoCloudSaveToggle').checked;
+    store.set(KEY.autoCloudSave, enabled ? '1' : '0');
+    syncAutoCloudSaveSetting();
+    if (enabled) runCloudSave(true);
   });
 
   var chatNotifyStop = null, chatNotifyStarting = false;
@@ -3379,7 +3474,8 @@
   }
 
   // Returns the backup as an array of string parts, so a big save never becomes one giant string.
-  async function exportData() {
+  async function exportData(options) {
+    options = options || {};
     var ls = {};
     try {
       for (var i = 0; i < localStorage.length; i++) {
@@ -3387,7 +3483,7 @@
         if (!mine(key)) ls[key] = localStorage.getItem(key);
       }
     } catch (e) { throw new Error('Browser storage is blocked. Allow site data for this browser and try again.'); }
-    dlog('localStorage: ' + Object.keys(ls).length + ' keys');
+    if (!options.silent) dlog('localStorage: ' + Object.keys(ls).length + ' keys');
     if (!indexedDB.databases) throw new Error('This browser can\'t list IndexedDB databases. Use a recent Chrome or Edge.');
     var dbs = (await indexedDB.databases()).filter(function (db) { return !/firebase/i.test(String(db.name || '')); });
     var parts = ['{"format":"html-viewer-data","version":1,"exportedAt":' + JSON.stringify(new Date().toISOString()) +
@@ -3408,7 +3504,7 @@
       }
       db.close();
       parts.push(']}');
-      dlog('db ' + dbs[d].name + ': ' + names.length + ' stores, ' + count + ' records');
+      if (!options.silent) dlog('db ' + dbs[d].name + ': ' + names.length + ' stores, ' + count + ' records');
     }
     parts.push(']}');
     return parts;
