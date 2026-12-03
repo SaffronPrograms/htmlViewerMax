@@ -9,6 +9,5 @@ window.HV_FIREBASE_CONFIG = {
   projectId: "chatroom-b558b",
   messagingSenderId: "978167491288",
   appId: "1:978167491288:web:c53ce52adfae5cc3c285ad",
-  measurementId: "G-H9XSM5XHCB",
-  ownerUid: "" // Set this to Garfield's Firebase Authentication UID after registration and email verification.
+  measurementId: "G-H9XSM5XHCB"
 };
