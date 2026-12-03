@@ -189,7 +189,7 @@
       }
     },
     "hiddenBuiltinUpdates": {
-      ".read": "auth != null",
+      ".read": true,
       "$updateId": {
         ".write": "auth != null && ((root.child('accountNames').child('garfield').val() === auth.uid && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
         ".validate": "newData.val() === true"
