@@ -761,6 +761,7 @@
       syncAccountPanels();
       syncProfileEditor();
       startChatNotificationListener();
+      if (!me.signedIn && view !== 'data') show('data');
       if (view === 'chat') chatEnter();
       if (view === 'data' && me.signedIn) refreshStorageUsage();
     }).catch(function (err) {
@@ -772,6 +773,10 @@
   /* ---------- views ---------- */
   var view = 'home';
   function show(name) {
+    if (name !== 'data' && !me.signedIn) {
+      name = 'data';
+      setStatus('Sign in with your username and password to continue.', true);
+    }
     view = name;
     Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.hidden = v.id !== 'v-' + name; });
     if (name === 'html') { showFolder(false); refreshLinks(); }
