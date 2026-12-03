@@ -1019,6 +1019,7 @@
         var profiles = snaps[0].val() || {};
         var presence = readPresence(snaps[1]);
         var roles = snaps[2].val() || {};
+        var ownerUid = String(snaps[3] || '');
         var onlineByUid = {};
         presence.forEach(function (person) { onlineByUid[person.uid] = person; });
         var people = Object.keys(profiles).map(function (uid) {
@@ -1028,13 +1029,14 @@
           var online = onlineByUid[uid];
           var roleData = roles[uid] || {};
           return {
+            uid: uid,
             username: username,
             description: cleanText(profile.description, 160),
             avatarB64: typeof profile.avatarB64 === 'string' ? profile.avatarB64 : '',
             avatarMime: profile.avatarMime || '',
             online: !!online,
             game: online ? cleanText(online.g, 80) : '',
-            role: uid === OWNER_UID ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : '')
+            role: uid === ownerUid && ownerUid ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : '')
           };
         }).filter(Boolean);
         people.sort(function (a, b) {
@@ -1059,7 +1061,7 @@
         return Promise.all([
           Promise.all(online.map(function (person) {
             return ctx.db.ref(PROFILES_PATH + '/' + person.uid + '/username').once('value').then(function (profileName) {
-              return { n: cleanText(profileName.val(), 20) || 'Member', e: '', g: person.g, r: '' };
+              return { uid: person.uid, n: cleanText(profileName.val(), 20) || 'Member', e: '', g: person.g, r: '' };
             });
           })),
           accountProfile(ctx, ctx.auth.currentUser)
@@ -1091,7 +1093,17 @@
       if (!before) return { msgs: [], more: false };
       return ctx.db.ref(CHAT_PATH).orderByChild('id').endAt(before).limitToLast(CHAT_PAGE + 2).once('value').then(function (snapshot) {
         var older = readMessages(snapshot).filter(function (message) { return message.id < before; });
-        return { msgs: older.slice(-CHAT_PAGE), more: older.length > CHAT_PAGE };
+        var page = older.slice(-CHAT_PAGE);
+        var ids = Array.from(new Set(page.map(function (message) { return message.uid; }).filter(Boolean)));
+        return Promise.all(ids.map(function (uid) {
+          return ctx.db.ref(PROFILES_PATH + '/' + uid).once('value').then(function (profileSnapshot) {
+            return { uid: uid, profile: profileSnapshot.val() || {} };
+          });
+        })).then(function (profiles) {
+          var profileMap = {};
+          profiles.forEach(function (item) { profileMap[item.uid] = item.profile; });
+          return { msgs: page, profiles: profileMap, more: older.length > CHAT_PAGE };
+        });
       });
     });
   };
