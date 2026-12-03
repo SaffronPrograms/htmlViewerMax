@@ -548,6 +548,10 @@
       <div id="accountSignedOut">
         <div class="hint">Create an account or sign in with your username and password. Your account lets you keep a cloud copy of this browser's saved game data.</div>
         <input type="text" id="accountUsername" maxlength="20" autocomplete="username" placeholder="Username (3–20 letters, numbers or _)">
+        <div id="ownerEmailField" hidden style="margin-top:8px;">
+          <input type="email" id="accountEmail" maxlength="254" autocomplete="email" placeholder="Garfield account email address">
+          <div class="hint">For Garfield only. Use the email address you own. It is kept in Firebase Authentication, not your public profile.</div>
+        </div>
         <input type="password" id="accountPassword" maxlength="128" autocomplete="current-password" placeholder="Password (at least 8 characters)" style="margin-top:8px;">
         <div class="sendrow">
           <button class="btn" id="accountCreateBtn" type="button">Create account</button>
@@ -558,6 +562,8 @@
       <div id="accountSignedIn" hidden>
         <div>Signed in as <b id="accountName"></b> <span id="accountRole" class="badge">user</span></div>
         <div class="hint" id="accountUid"></div>
+        <div class="hint" id="ownerVerifyNotice" hidden>Verify the email address on your Garfield account. Owner access is activated only after verification and UID setup.</div>
+        <button class="btn" id="ownerResendVerificationBtn" type="button" hidden>Resend verification email</button>
         <button class="btn" id="accountSignOutBtn" type="button">Sign out</button>
       </div>
     </div>
@@ -725,7 +731,7 @@
   }
 
   /* ---------- account and role ---------- */
-  var me = { uid: '', username: '', name: '', description: '', avatarB64: '', notifyChat: false, role: 'guest', signedIn: false, loaded: false };
+  var me = { uid: '', username: '', name: '', description: '', avatarB64: '', emailVerified: false, notifyChat: false, role: 'guest', signedIn: false, loaded: false };
   function isStaff() { return me.role === 'owner' || me.role === 'moderator'; }
   function applyRole() {
     $('staffBtn').hidden = !isStaff();
@@ -751,6 +757,7 @@
         description: m.description || '',
         avatarB64: m.avatarB64 || '',
         avatarMime: m.avatarMime || '',
+        emailVerified: m.emailVerified === true,
         chatName: m.chatName || m.username || '',
         notifyChat: !!m.notifyChat,
         role: m.role || 'guest',
@@ -3077,6 +3084,9 @@
     $('accountCreateBtn').disabled = !!me.signedIn;
     $('accountSignInBtn').disabled = !!me.signedIn;
     $('accountSignOutBtn').disabled = !me.signedIn;
+    var needsOwnerVerification = !!(me.signedIn && me.username.toLowerCase() === 'garfield' && !me.emailVerified);
+    $('ownerVerifyNotice').hidden = !needsOwnerVerification;
+    $('ownerResendVerificationBtn').hidden = !needsOwnerVerification;
     $('cloudSaveBtn').disabled = dataBusy || !me.signedIn;
     $('cloudRestoreBtn').disabled = dataBusy || !me.signedIn;
     if (!me.signedIn) {
@@ -3101,21 +3111,42 @@
     });
   }
 
+  function syncOwnerEmailField() {
+    var isGarfield = String($('accountUsername').value || '').trim().toLowerCase() === 'garfield';
+    $('ownerEmailField').hidden = !isGarfield;
+    $('accountEmail').required = isGarfield;
+    if (!isGarfield) $('accountEmail').value = '';
+  }
+  $('accountUsername').addEventListener('input', syncOwnerEmailField);
   function accountAction(kind) {
     var username = String($('accountUsername').value || '').trim();
     var password = $('accountPassword').value;
+    var emailAddress = username.toLowerCase() === 'garfield' ? String($('accountEmail').value || '').trim() : '';
+    if (username.toLowerCase() === 'garfield' && !emailAddress) {
+      $('accountMessage').textContent = 'Enter the email address for the Garfield account.';
+      $('accountMessage').style.color = 'var(--err)';
+      $('accountEmail').focus();
+      return;
+    }
     var createButton = $('accountCreateBtn'), signInButton = $('accountSignInBtn');
     createButton.disabled = true; signInButton.disabled = true;
     $('accountMessage').textContent = kind === 'create' ? 'Creating account...' : 'Signing in...';
     $('accountMessage').style.color = '';
-    var action = kind === 'create' ? call('registerAccount', username, password) : call('signInAccount', username, password);
+    var action = kind === 'create'
+      ? call('registerAccount', username, password, emailAddress)
+      : call('signInAccount', username, password, emailAddress);
     action.then(function () {
       $('accountPassword').value = '';
       return refreshMe();
     }).then(function () {
       if (!me.signedIn) throw new Error('Firebase did not finish signing in. Try again.');
-      $('accountMessage').textContent = 'Signed in successfully as ' + me.username + '.';
-      $('accountMessage').style.color = 'var(--accent)';
+      if (me.username.toLowerCase() === 'garfield' && !me.emailVerified) {
+        $('accountMessage').textContent = 'Check the email inbox for the Garfield verification link. Verify it before owner access can be enabled.';
+        $('accountMessage').style.color = 'var(--accent)';
+      } else {
+        $('accountMessage').textContent = 'Signed in successfully as ' + me.username + '.';
+        $('accountMessage').style.color = 'var(--accent)';
+      }
       setStatus('signed in as ' + me.username);
       startChatNotificationListener();
       refreshStorageUsage();
@@ -3132,6 +3163,16 @@
   $('accountSignInBtn').addEventListener('click', function () { accountAction('signin'); });
   $('accountPassword').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') accountAction(me.signedIn ? 'signin' : 'signin');
+  });
+  $('ownerResendVerificationBtn').addEventListener('click', function () {
+    $('ownerResendVerificationBtn').disabled = true;
+    call('resendOwnerVerification').then(function (result) {
+      $('accountMessage').textContent = result.verified ? 'This email is already verified.' : 'Verification email sent. Check your inbox.';
+      $('accountMessage').style.color = 'var(--accent)';
+    }).catch(function (err) {
+      $('accountMessage').textContent = (err && err.message) || String(err);
+      $('accountMessage').style.color = 'var(--err)';
+    }).then(function () { $('ownerResendVerificationBtn').disabled = false; });
   });
   $('accountSignOutBtn').addEventListener('click', function () {
     $('accountSignOutBtn').disabled = true;
