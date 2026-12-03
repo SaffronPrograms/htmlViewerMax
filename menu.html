@@ -517,25 +517,12 @@
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>Chat</h2></div>
     <div id="banNote" class="group" hidden><h3>You are banned from chat</h3><div id="banNoteText"></div></div>
     <div id="chatJoin" class="group">
-      <h3>Join chat</h3>
-      <div class="hint">Sign in through Data Management first, then choose a chat alias. Your account name is shown in People; chat aliases are not displayed beside messages.</div>
+      <h3>Chat is ready when you are</h3>
+      <div class="hint">Sign in through Data Management to join. Sender names are not displayed in chat.</div>
       <button class="btn" type="button" data-go="data">Open Data Management</button>
-      <input type="text" id="chatName" maxlength="20" autocomplete="nickname" placeholder="Choose a chat name">
-      <button class="btn" id="joinBtn" type="button">Join chat</button>
-      <div class="hint" id="joinMsg"></div>
     </div>
     <div id="chatRoom" hidden>
-      <div class="chatbar">
-        <span id="chatState">Connecting</span>
-        <span>Chat name: <b id="chatAs"></b> <button class="btn" id="renameToggleBtn" type="button">Change name</button></span>
-      </div>
-      <div class="group" id="renameBox" hidden>
-        <h3>Change chat name</h3>
-        <input type="text" id="renameInput" maxlength="20" autocomplete="nickname" placeholder="New chat name">
-        <button class="btn" id="renameSaveBtn" type="button">Save name</button>
-        <button class="btn" id="renameCancelBtn" type="button">Cancel</button>
-        <div class="hint" id="renameMsg"></div>
-      </div>
+      <div class="chatbar"><span id="chatState">Connecting</span></div>
       <input type="text" id="chatFilter" spellcheck="false" autocomplete="off" placeholder="Filter messages">
       <div class="hint" id="filterNote" hidden></div>
       <div id="msgs" aria-live="polite" style="margin-top: 10px;"></div>
@@ -554,7 +541,7 @@
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>People</h2></div>
     <div class="group">
       <h3>Community</h3>
-      <div class="hint">Account names and public profile details are shown here. Your separate chat alias is not shown beside messages.</div>
+      <div class="hint">Browse account names, public profile details, and online status.</div>
       <div id="peopleList" style="margin-top: 10px;"><div class="empty">Loading people...</div></div>
     </div>
   </section>
@@ -694,7 +681,7 @@
 <script src="js/site-config.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/local-api.js"></script>
-<script src="js/firebase-adapter.js?v=20261203-people-directory-1"></script>
+<script src="js/firebase-adapter.js?v=20261203-no-chat-alias-4"></script>
 <script>
 (function () {
   'use strict';
@@ -776,7 +763,6 @@
         avatarB64: m.avatarB64 || '',
         avatarMime: m.avatarMime || '',
         emailVerified: m.emailVerified === true,
-        chatName: m.chatName || m.username || '',
         notifyChat: !!m.notifyChat,
         role: m.role || 'guest',
         signedIn: !!m.signedIn,
@@ -1766,7 +1752,7 @@
     if(!box)return;
     var detail=event.data;
     var title=box.querySelector('strong'),body=box.querySelector('span');
-    title.textContent='NEW CHAT MESSAGE · '+String(detail.username||'Someone').slice(0,20);
+    title.textContent='NEW CHAT MESSAGE';
     body.textContent=String(detail.message||'').slice(0,120);
     box.hidden=false;
     requestAnimationFrame(function(){box.classList.add('show');});
@@ -1787,7 +1773,6 @@
   function notifyGameTabs(message) {
     var payload = {
       type: 'hvm-chat-notification',
-      username: cleanName(message && message.u) || 'Someone',
       message: message && /^\[\[i:/.test(String(message.m || '')) ? 'Sent a picture' : String(message && message.m || '')
     };
     (games || []).forEach(function (entry) {
@@ -2370,7 +2355,7 @@
     try {
       var prep = await prepareImage(file), id = newImageId();
       imgData[id] = prep.dataUrl;   // shown at once from your own copy; everyone else fetches it from the server
-      chat.pending.push({ tmp: ++chat.tmp, u: chat.user, m: '[[i:' + id + ']]', state: 'sending', sent: false, base: 0, up: { id: id, b64: prep.b64 } });
+      chat.pending.push({ tmp: ++chat.tmp, m: '[[i:' + id + ']]', state: 'sending', sent: false, base: 0, up: { id: id, b64: prep.b64 } });
       chat.first = true; chat.active = Date.now();
       renderMsgs();
       drain();
@@ -2397,163 +2382,45 @@
     return n;
   }
 
-  function joinNote() {
-    return me.signedIn
-      ? 'Choose a display name to join chat.'
-      : 'Create an account or sign in in Data Management before joining chat.';
-  }
-  function showJoinNote(text, isError) {
-    $('joinMsg').textContent = text;
-    $('joinMsg').style.color = isError ? 'var(--err)' : '';
-  }
-
-  var claimedChatName = '';
-  var restoringChatName = null;
+  var chatAccountUid = '';
   function chatEnter() {
-    var savedName = me.signedIn ? cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || me.username) : '';
-    if (savedName && claimedChatName.toLowerCase() !== savedName.toLowerCase()) {
-      chat.user = '';
-      $('chatJoin').hidden = false;
-      $('chatRoom').hidden = true;
-      $('chatName').value = savedName;
-      closeStickers();
-      showJoinNote('Checking your chat name...', false);
-      if (!restoringChatName) {
-        restoringChatName = call('claimChatName', savedName, '').then(function () {
-          claimedChatName = savedName;
-        }).then(function () {
-          restoringChatName = null;
-          chatEnter();
-        }).catch(function (err) {
-          restoringChatName = null;
-          store.del('hvm:chat-name:' + me.uid);
-          $('chatName').value = savedName;
-          showJoinNote((err && err.message) || String(err), true);
-        });
-      }
-      return;
+    var username = me.signedIn ? cleanName(me.username) : '';
+    if (me.uid) store.del('hvm:chat-name:' + me.uid);
+    if (chatAccountUid !== me.uid) {
+      chatAccountUid = me.uid;
+      chat.list = [];
+      chat.hist = [];
+      chat.pending = [];
+      chat.profiles = {};
+      chat.srvSig = '';
+      chat.sig = '';
+      chat.first = true;
+      chat.editing = 0;
+      chat.moreOlder = false;
+      chat.exhausted = false;
+      chat.atStart = false;
     }
-
-    chat.user = savedName;
-    $('chatJoin').hidden = !!chat.user;
-    $('chatRoom').hidden = !chat.user;
+    chat.user = username;
+    $('chatJoin').hidden = !!username;
+    $('chatRoom').hidden = !username;
     closeStickers();
-    if (chat.user) {
-      $('chatAs').textContent = chat.user;
-      $('renameInput').value = chat.user;
-      $('renameBox').hidden = true;
+    if (username) {
+      clearTimeout(chat.timer);
       $('chatFilter').value = '';
-      chat.q = ''; chat.editing = 0; chat.first = true; chat.active = Date.now();
+      chat.q = '';
       $('filterNote').hidden = true;
+      chat.first = true;
+      chat.active = Date.now();
       renderMsgs();
       pollChat();
     } else {
       clearTimeout(chat.timer);
-      $('chatName').value = store.get('hvm:chat-name:' + me.uid) || (me.signedIn ? (me.chatName || me.username) : '');
-      $('chatName').disabled = !me.signedIn;
-      $('joinBtn').disabled = !me.signedIn;
-      showJoinNote(joinNote(), false);
-    }
-  }
-  function join() {
-    var button = $('joinBtn');
-    if (!me.signedIn) {
-      showJoinNote('Sign in through Data Management first.', true);
-      return;
-    }
-    var name = cleanName($('chatName').value);
-    if (!name) {
-      showJoinNote('Enter a chat name first.', true);
-      $('chatName').focus();
-      return;
-    }
-    button.disabled = true;
-    showJoinNote('Checking name availability...', false);
-    var previousName = cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || me.username);
-    call('claimChatName', name, previousName).then(function () {
-      try {
-        store.set('hvm:chat-name:' + me.uid, name);
-      } catch (err) {
-        throw new Error('Your browser blocked local storage. Allow site data and try again.');
-      }
-      claimedChatName = name;
-      return refreshMe();
-    }).then(function () {
-      if (!me.signedIn) throw new Error('The account session is not ready. Reload and try again.');
-      chatEnter();
-      setStatus('joined chat as ' + name);
-      ping();
-    }).catch(function (err) {
-      showJoinNote((err && err.message) || String(err), true);
-      fail(err);
-    }).then(function () {
-      button.disabled = false;
-    });
-  }
-  $('joinBtn').addEventListener('click', join);
-  $('chatName').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') join();
-  });
-
-  $('renameToggleBtn').addEventListener('click', function () {
-    $('renameBox').hidden = !$('renameBox').hidden;
-    $('renameInput').value = chat.user;
-    $('renameMsg').textContent = '';
-    if (!$('renameBox').hidden) $('renameInput').focus();
-  });
-  $('renameCancelBtn').addEventListener('click', function () {
-    $('renameBox').hidden = true;
-    $('renameMsg').textContent = '';
-  });
-  function renameChat() {
-    var button = $('renameSaveBtn');
-    var nextName = cleanName($('renameInput').value);
-    var previousName = chat.user;
-    if (!nextName) {
-      $('renameMsg').textContent = 'Enter a chat name first.';
-      $('renameMsg').style.color = 'var(--err)';
-      $('renameInput').focus();
-      return;
-    }
-    button.disabled = true;
-    $('renameMsg').textContent = 'Checking name availability...';
-    $('renameMsg').style.color = '';
-    call('claimChatName', nextName, previousName).then(function () {
-      try {
-        store.set('hvm:chat-name:' + me.uid, nextName);
-      } catch (err) {
-        throw new Error('Your browser blocked local storage. Allow site data and try again.');
-      }
-      claimedChatName = nextName;
-      chat.user = nextName;
-      $('chatAs').textContent = nextName;
-      $('renameInput').value = nextName;
-      $('renameBox').hidden = true;
-      chat.active = Date.now();
+      chat.list = [];
+      chat.hist = [];
+      chat.pending = [];
       renderMsgs();
-      ping();
-      setStatus('chat name changed to ' + nextName);
-    }).catch(function (err) {
-      $('renameMsg').textContent = (err && err.message) || String(err);
-      $('renameMsg').style.color = 'var(--err)';
-    }).then(function () {
-      button.disabled = false;
-    });
+    }
   }
-  $('renameSaveBtn').addEventListener('click', renameChat);
-  $('renameInput').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') renameChat();
-  });
-  window.addEventListener('storage', function (e) {
-    if (e.key !== 'hvm:chat-name:' + me.uid || !e.newValue) return;
-    var syncedName = cleanName(e.newValue);
-    if (!syncedName || syncedName === chat.user) return;
-    claimedChatName = syncedName;
-    chat.user = syncedName;
-    $('chatAs').textContent = syncedName;
-    renderMsgs();
-    ping();
-  });
 
   function chatState(ok, text) {
     var s = $('chatState');
@@ -2619,7 +2486,7 @@
   function buildRow(m) {
     var stk = stickerOf(m.m), pic = imageIdOf(m.m);
     var row = document.createElement('div');
-    row.className = 'msg' + (m.u === chat.user ? ' me' : '') + (stk ? ' sticker' : '');
+    row.className = 'msg' + (m.uid === me.uid ? ' me' : '') + (stk ? ' sticker' : '');
     row.setAttribute('data-q', (stk ? 'sticker ' + stk.name : pic ? 'picture image' : m.m).toLowerCase());
     var meta = document.createElement('div'); meta.className = 'meta';
     if (m.r) {
@@ -2766,7 +2633,7 @@
     else if (chat.atStart) items.push({ key: 'start', make: buildStartRow, sig: 'start' });
     chat.hist.concat(chat.list).forEach(function (m) {
       items.push({ key: 'm' + m.id, make: function () { return buildRow(m); },
-                   sig: me.role + '|' + chat.user + '|' + m.u + '|' + (m.e || '') + '|' + (m.r || '') + '|' + (m.ed ? 1 : 0) + '|' + m.m + '|' + ((chat.profiles[m.uid] || {}).avatarB64 || '') + '|' + ((chat.profiles[m.uid] || {}).description || '') });
+                   sig: me.role + '|' + me.uid + '|' + (m.r || '') + '|' + (m.ed ? 1 : 0) + '|' + m.m + '|' + ((chat.profiles[m.uid] || {}).avatarB64 || '') + '|' + ((chat.profiles[m.uid] || {}).description || '') });
     });
     chat.pending.forEach(function (p) {
       items.push({ key: 'p' + p.tmp, make: function () { return buildPendingRow(p); }, sig: p.state + '|' + p.m });
@@ -2811,7 +2678,7 @@
       if (p.state !== 'sending' || !p.sent) return true;
       for (var i = 0; i < chat.list.length; i++) {
         var m = chat.list[i];
-        if (m.id > p.base && !used[m.id] && m.u === p.u && m.m === p.m && (!m.e || m.e === me.email)) { used[m.id] = 1; return false; }
+        if (m.id > p.base && !used[m.id] && m.uid === me.uid && m.m === p.m) { used[m.id] = 1; return false; }
       }
       return true;
     });
@@ -2896,12 +2763,12 @@
           if (p.up) {
             var wait = lastImgSent + (IMG.gap || 3400) - Date.now();
             if (wait > 0) await sleep(wait);
-            res = await call('postImage', p.u, p.up.id, p.up.b64);
+            res = await call('postImage', p.up.id, p.up.b64);
             lastImgSent = Date.now();
             setStatus('picture sent');
             if (IMG.durable) archiveImage(p.up.id);
           } else {
-            res = await call('postChat', p.u, p.m);
+            res = await call('postChat', p.m);
           }
           removePending(p);
           chat.active = Date.now();
@@ -2919,7 +2786,7 @@
   function sendText(text) {
     text = cleanMsg(text);
     if (!text || !chat.user) return;
-    chat.pending.push({ tmp: ++chat.tmp, u: chat.user, m: text, state: 'sending', sent: false, base: 0 });
+    chat.pending.push({ tmp: ++chat.tmp, m: text, state: 'sending', sent: false, base: 0 });
     chat.first = true;   // jump to the newest message
     chat.active = Date.now();
     renderMsgs();
@@ -3053,12 +2920,12 @@
     var profile = m.uid && chat.profiles[m.uid];
     var username = profile && profile.username ? profile.username : '';
     if (!username) { setStatus('Could not identify this account for moderation.', true); return; }
-    var ans = window.prompt('Ban ' + m.u + ' from chat for how long?\n\nExamples: 10m, 2h, 1d, 1w, forever', '1h');
+    var ans = window.prompt('Ban ' + username + ' from chat for how long?\n\nExamples: 10m, 2h, 1d, 1w, forever', '1h');
     if (ans === null) return;
     var minutes = parseDuration(ans);
     if (minutes === null) { setStatus('Use a length like 10m, 2h, 1d, 1w or forever.', true); return; }
     call('banUser', username, minutes).then(function () {
-      setStatus('banned ' + m.u + ' (' + fmtLeft(minutes ? Date.now() + minutes * 60000 : 0) + ')');
+      setStatus('banned ' + username + ' (' + fmtLeft(minutes ? Date.now() + minutes * 60000 : 0) + ')');
     }).catch(fail);
   }
   $('banAdd').addEventListener('click', addBan);
@@ -3785,8 +3652,7 @@
     var g = currentGame();
     lastGame = g;
     try {
-      var onlineName = cleanName(store.get('hvm:chat-name:' + me.uid) || me.chatName || '');
-      var res = await call('ping', g, onlineName, usig);
+      var res = await call('ping', g, usig);
       renderOnline(res.online || []);
       if (res.updates) setUpdates({ usig: res.usig, updates: res.updates });
       if (res.role && res.role !== me.role) refreshMe();
@@ -3815,7 +3681,7 @@
       var when = document.createElement('div'); when.className = 'when'; when.textContent = fmtDay(u.t);
       var txt = document.createElement('div'); txt.className = 'txt'; txt.textContent = u.text;
       row.appendChild(when); row.appendChild(txt);
-      if (isStaff() && !u.builtin) {
+      if (isStaff()) {
         var acts = document.createElement('div'); acts.className = 'acts';
         var armed = false, timer;
         var del = makeButton('Delete', function () {
@@ -3825,7 +3691,7 @@
             return;
           }
           clearTimeout(timer);
-          call('deleteUpdate', u.id).then(function (st) { setUpdates(st); setStatus('update deleted'); }).catch(fail);
+          call('deleteUpdate', u.id, !!u.builtin).then(function (st) { setUpdates(st); setStatus('update deleted'); }).catch(fail);
         });
         acts.appendChild(del);
         row.appendChild(acts);
