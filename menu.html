@@ -1742,11 +1742,11 @@
     timer=setTimeout(function(){box.classList.remove('show');setTimeout(function(){box.hidden=true;},220);},4200);
   });
 })();
-</script>`;
+<\/script>`;
   function render(tab, html) {
     var markup = String(html || '');
     if (markup.toLowerCase().indexOf('hvm-chat-notice') < 0) {
-      if (/<\\/body\\s*>/i.test(markup)) markup = markup.replace(/<\\/body\\s*>/i, gameNotificationBridge + '</body>');
+      if (/<\/body\s*>/i.test(markup)) markup = markup.replace(/<\/body\s*>/i, gameNotificationBridge + '</body>');
       else markup += gameNotificationBridge;
     }
     tab.document.open(); tab.document.write(markup); tab.document.close();
@@ -1756,7 +1756,7 @@
     var payload = {
       type: 'hvm-chat-notification',
       username: cleanName(message && message.u) || 'Someone',
-      message: message && /^\\[\\[i:/.test(String(message.m || '')) ? 'Sent a picture' : String(message && message.m || '')
+      message: message && /^\[\[i:/.test(String(message.m || '')) ? 'Sent a picture' : String(message && message.m || '')
     };
     (games || []).forEach(function (entry) {
       try { if (entry.tab && !entry.tab.closed) entry.tab.postMessage(payload, '*'); } catch (e) { /* tab closed */ }
