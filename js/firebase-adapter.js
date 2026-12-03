@@ -46,8 +46,13 @@
   function friendlyError(err) {
     var code = err && err.code ? String(err.code) : '';
     if (code === 'auth/operation-not-allowed') {
-      return new Error('Anonymous sign-in is not enabled. Enable Anonymous in Firebase Authentication > Sign-in method.');
+      return new Error('Enable Email/Password in Firebase Authentication > Sign-in method.');
     }
+    if (code === 'auth/email-already-in-use') return new Error('That username is already registered. Try signing in instead.');
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      return new Error('Incorrect username or password.');
+    }
+    if (code === 'auth/weak-password') return new Error('Choose a password with at least 8 characters.');
     if (code === 'auth/unauthorized-domain') {
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
     }
@@ -75,11 +80,7 @@
           settled = true;
           if (unsubscribe) unsubscribe();
           if (err) { reject(err); return; }
-          var current = auth.currentUser;
-          var session = current ? Promise.resolve() : auth.signInAnonymously();
-          session.then(function () {
-            resolve({ auth: auth, db: db });
-          }).catch(reject);
+          resolve({ auth: auth, db: db });
         }
         unsubscribe = auth.onAuthStateChanged(function () {
           finish();
