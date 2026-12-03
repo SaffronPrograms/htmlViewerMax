@@ -3038,7 +3038,10 @@
   /* ---------- data management ----------
      This tab shares browser storage with every page it opens, so it can read and write that data directly.
      Menu settings (keys starting "hvm:") are never exported, imported or cleared. */
-  var mine = function (k) { return String(k).indexOf('hvm:') === 0; };
+  var mine = function (k) {
+    k = String(k || '');
+    return k.indexOf('hvm:') === 0 || /^firebase(?::|LocalStorage)/i.test(k);
+  };
   var CHUNK = 0x8000;
   var VIEWS = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array',
                'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'DataView'];
@@ -3111,6 +3114,7 @@
       setStatus('signed in as ' + me.username);
       startChatNotificationListener();
       refreshStorageUsage();
+      ping();
     }).catch(function (err) {
       $('accountMessage').textContent = (err && err.message) || String(err);
       $('accountMessage').style.color = 'var(--err)';
