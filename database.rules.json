@@ -27,7 +27,7 @@
     "roles": {
       ".read": "auth != null",
       "$uid": {
-        ".write": "auth != null && auth.uid === '__GARFIELD_UID__'",
+        ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' && auth.token.email_verified === true)",
         ".validate": "newData.hasChildren(['role', 'username'])",
         "role": { ".validate": "newData.val() === 'moderator'" },
         "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
@@ -38,7 +38,7 @@
       ".read": "auth != null && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now)) && query.orderByChild === 'id' && ((query.limitToLast != null && query.limitToLast <= 60) || (query.limitToFirst != null && query.limitToFirst <= 60))",
       ".indexOn": ["id"],
       "$messageId": {
-        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))) || (data.exists() && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')))",
+        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))) || (data.exists() && ((auth.uid === '__GARFIELD_UID__' && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')))",
         ".validate": "newData.hasChildren(['id', 'uid', 'u', 'e', 'm'])",
         "id": { ".validate": "newData.isNumber() && ((data.exists() && newData.val() === data.val()) || (newData.val() >= now - 300000 && newData.val() <= now + 30000))" },
         "uid": { ".validate": "newData.isString() && (newData.val() === auth.uid || (data.exists() && newData.val() === data.val()))" },
@@ -86,10 +86,10 @@
       }
     },
     "bans": {
-      ".read": "auth != null && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
+      ".read": "auth != null && ((auth.uid === '__GARFIELD_UID__' && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
-        ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' || (root.child('roles').child(auth.uid).child('role').val() === 'moderator' && root.child('roles').child($uid).child('role').val() !== 'moderator' && $uid !== '__GARFIELD_UID__'))",
+        ".read": "auth != null && (auth.uid === $uid || (auth.uid === '__GARFIELD_UID__' && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
+        ".write": "auth != null && ((auth.uid === '__GARFIELD_UID__' && auth.token.email_verified === true) || (root.child('roles').child(auth.uid).child('role').val() === 'moderator' && root.child('roles').child($uid).child('role').val() !== 'moderator' && $uid !== '__GARFIELD_UID__'))",
         ".validate": "newData.hasChildren(['username', 'until', 'by'])",
         "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
         "until": { ".validate": "newData.isNumber() && newData.val() >= 0" },
@@ -100,7 +100,7 @@
     "featuredLinks": {
       ".read": "auth != null",
       "$linkId": {
-        ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
+        ".write": "auth != null && ((auth.uid === '__GARFIELD_UID__' && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
         ".validate": "newData.hasChildren(['id', 'name', 'url'])",
         "id": { ".validate": "newData.isString() && newData.val() === $linkId" },
         "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
@@ -111,7 +111,7 @@
     "siteUpdates": {
       ".read": "auth != null",
       "$updateId": {
-        ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
+        ".write": "auth != null && ((auth.uid === '__GARFIELD_UID__' && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
         ".validate": "newData.hasChildren(['id', 't', 'text'])",
         "id": { ".validate": "newData.isString() && newData.val() === $updateId" },
         "t": { ".validate": "newData.isNumber()" },
