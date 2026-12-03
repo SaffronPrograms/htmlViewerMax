@@ -371,6 +371,18 @@
   .msg .who { font-weight: 700; }
   .directory-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px dashed var(--line); }
   .directory-row:first-child { border-top: 0; padding-top: 0; }
+  button.directory-row { width: 100%; color: inherit; text-align: left; font: inherit; background: transparent; border: 0; cursor: pointer; }
+  button.directory-row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .online-profile-link, .msg-who { color: var(--fg); background: transparent; border: 0; padding: 0; margin: 0; width: auto; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+  .online-profile-link:hover, .msg-who:hover { color: var(--accent); text-decoration: underline; }
+  #profileModal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.76); }
+  #profileCard { position: relative; width: min(100%, 420px); max-height: calc(100vh - 32px); overflow: auto; padding: 20px; }
+  #profileCloseBtn { width: auto; margin-left: auto; display: block; }
+  .public-profile-head { display: flex; align-items: center; gap: 14px; margin: 14px 0; }
+  #publicProfileAvatar, #publicProfileInitial { width: 76px; height: 76px; flex: none; border-radius: 50%; object-fit: cover; }
+  #publicProfileName { min-width: 0; overflow-wrap: anywhere; }
+  #publicProfileDescription { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0; }
+  #publicProfileStatus { color: var(--dim); font-size: 12px; }
   .directory-avatar { width: 42px; height: 42px; flex: none; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); background: var(--panel); }
   .directory-initial { display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; }
   .directory-info { min-width: 0; flex: 1; }
@@ -541,7 +553,8 @@
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>People</h2></div>
     <div class="group">
       <h3>Community</h3>
-      <div class="hint">Browse account names, public profile details, and online status.</div>
+      <div class="hint">Select anyone to view their profile, status, and the page they are playing.</div>
+      <button class="btn" id="peopleEditProfileBtn" type="button">Edit my profile</button>
       <div id="peopleList" style="margin-top: 10px;"><div class="empty">Loading people...</div></div>
     </div>
   </section>
@@ -630,15 +643,18 @@
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>Settings</h2></div>
     <div class="group">
       <h3>Profile</h3>
-      <div class="profile-editor">
-        <img id="profilePreview" alt="Profile picture" hidden>
-        <input type="file" id="profileImageInput" accept="image/png,image/jpeg,image/webp" hidden>
-        <button class="btn" id="profileImageBtn" type="button">Choose profile picture</button>
-        <button class="btn" id="profileImageClearBtn" type="button">Remove picture</button>
+      <button class="btn" id="profileEditToggleBtn" type="button">Edit profile</button>
+      <div id="profileEditorFields" hidden>
+        <div class="profile-editor">
+          <img id="profilePreview" alt="Profile picture" hidden>
+          <input type="file" id="profileImageInput" accept="image/png,image/jpeg,image/webp" hidden>
+          <button class="btn" id="profileImageBtn" type="button">Choose profile picture</button>
+          <button class="btn" id="profileImageClearBtn" type="button">Remove picture</button>
+        </div>
+        <textarea id="profileDescription" maxlength="160" rows="3" placeholder="A short profile description (160 characters max)"></textarea>
+        <button class="btn" id="profileSaveBtn" type="button">Save profile</button>
+        <div class="hint" id="profileMessage"></div>
       </div>
-      <textarea id="profileDescription" maxlength="160" rows="3" placeholder="A short profile description (160 characters max)"></textarea>
-      <button class="btn" id="profileSaveBtn" type="button">Save profile</button>
-      <div class="hint" id="profileMessage"></div>
     </div>
     <div class="group">
       <h3>Notifications</h3>
@@ -679,6 +695,22 @@
 </aside>
 </div>
 <div id="lightbox" hidden><img id="lightboxImg" alt="Picture"></div>
+<div id="profileModal" hidden>
+  <section id="profileCard" class="group" role="dialog" aria-modal="true" aria-labelledby="publicProfileName">
+    <button class="btn" id="profileCloseBtn" type="button">Close</button>
+    <div class="public-profile-head">
+      <img id="publicProfileAvatar" alt="" hidden>
+      <div id="publicProfileInitial" class="directory-avatar directory-initial">?</div>
+      <div>
+        <h2 id="publicProfileName"></h2>
+        <div id="publicProfileRole"></div>
+      </div>
+    </div>
+    <div id="publicProfileDescription"></div>
+    <div id="publicProfileStatus"></div>
+    <button class="btn" id="publicProfileEditBtn" type="button" hidden>Edit profile</button>
+  </section>
+</div>
 <div id="statusBar"><span id="status">&gt; ready</span></div>
 
 <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js"></script>
@@ -687,7 +719,7 @@
 <script src="js/site-config.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/local-api.js"></script>
-<script src="js/firebase-adapter.js?v=20261203-owner-role-fix-1"></script>
+<script src="js/firebase-adapter.js?v=20261203-chat-profiles-1"></script>
 <script>
 (function () {
   'use strict';
@@ -818,6 +850,7 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    if (!$('profileModal').hidden) { closeProfileModal(); return; }
     if (!$('lightbox').hidden) { closeLightbox(); return; }
     if (!$('stickerPanel').hidden) { closeStickers(); return; }
     if (view !== 'home' && e.target.tagName !== 'INPUT') show('home');
@@ -2559,8 +2592,13 @@
     var stk = stickerOf(m.m), pic = imageIdOf(m.m);
     var row = document.createElement('div');
     row.className = 'msg' + (m.uid === me.uid ? ' me' : '') + (stk ? ' sticker' : '');
-    row.setAttribute('data-q', (stk ? 'sticker ' + stk.name : pic ? 'picture image' : m.m).toLowerCase());
+    var profile = m.uid && chat.profiles[m.uid] ? chat.profiles[m.uid] : null;
+    var senderName = profile && profile.username ? profile.username : (m.uid === me.uid ? me.username : 'Member');
+    row.setAttribute('data-q', ((senderName || '') + ' ' + (stk ? 'sticker ' + stk.name : pic ? 'picture image' : m.m)).toLowerCase());
     var meta = document.createElement('div'); meta.className = 'meta';
+    var who = makeButton(senderName, function () { if (m.uid) openProfileByUid(m.uid); });
+    who.className = 'msg-who';
+    meta.appendChild(who);
     if (m.r) {
       var badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = m.r;
       meta.appendChild(badge);
@@ -2568,7 +2606,6 @@
     var when = document.createElement('span'); when.textContent = new Date(m.id).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     meta.appendChild(when);
     row.appendChild(meta);
-    var profile = m.uid && chat.profiles[m.uid] ? chat.profiles[m.uid] : null;
     if (profile && profile.avatarB64) {
       var avatar = document.createElement('img');
       avatar.className = 'msg-avatar';
@@ -2669,6 +2706,7 @@
     renderMsgs();
     try {
       var res = await call('getOlderChat', shown[0].id, shown.length);
+      if (res.profiles) Object.keys(res.profiles).forEach(function (uid) { chat.profiles[uid] = res.profiles[uid] || {}; });
       var have = {}, box = $('msgs');
       shown.forEach(function (m) { have[m.id] = 1; });
       var add = (res.msgs || []).filter(function (m) { return !have[m.id]; });
@@ -2705,7 +2743,7 @@
     else if (chat.atStart) items.push({ key: 'start', make: buildStartRow, sig: 'start' });
     chat.hist.concat(chat.list).forEach(function (m) {
       items.push({ key: 'm' + m.id, make: function () { return buildRow(m); },
-                   sig: me.role + '|' + me.uid + '|' + (m.r || '') + '|' + (m.ed ? 1 : 0) + '|' + m.m + '|' + ((chat.profiles[m.uid] || {}).avatarB64 || '') + '|' + ((chat.profiles[m.uid] || {}).description || '') });
+                   sig: me.role + '|' + me.uid + '|' + (m.r || '') + '|' + (m.ed ? 1 : 0) + '|' + m.m + '|' + ((chat.profiles[m.uid] || {}).username || '') + '|' + ((chat.profiles[m.uid] || {}).avatarB64 || '') + '|' + ((chat.profiles[m.uid] || {}).description || '') });
     });
     chat.pending.forEach(function (p) {
       items.push({ key: 'p' + p.tmp, make: function () { return buildPendingRow(p); }, sig: p.state + '|' + p.m });
@@ -2758,7 +2796,7 @@
 
   function chatResult(res) {
     if (res.role && res.role !== me.role) { me.role = res.role; applyRole(); }
-    if (res.profiles) chat.profiles = res.profiles;
+    if (res.profiles) Object.keys(res.profiles).forEach(function (uid) { chat.profiles[uid] = res.profiles[uid] || {}; });
     var banned = res.banned || null;
     $('banNote').hidden = !banned;
     if (banned) {
@@ -3282,7 +3320,7 @@
     }).then(function () { dataBusy = false; setDataBusy(false); });
   });
 
-  var pendingAvatarB64 = null;
+  var pendingAvatarB64 = null, profileEditMode = false;
   function syncProfileEditor() {
     $('profileDescription').value = me.description || '';
     $('chatNotifyToggle').checked = !!me.notifyChat;
@@ -3300,7 +3338,16 @@
     $('chatNotifyToggle').disabled = !me.signedIn;
     $('autoCloudSaveToggle').checked = store.get(KEY.autoCloudSave) === '1';
     $('autoCloudSaveToggle').disabled = !me.signedIn;
+    $('profileEditToggleBtn').textContent = profileEditMode ? 'Cancel editing' : 'Edit profile';
+    $('profileEditToggleBtn').disabled = !me.signedIn;
+    $('profileEditorFields').hidden = !profileEditMode;
   }
+  $('profileEditToggleBtn').addEventListener('click', function () {
+    profileEditMode = !profileEditMode;
+    if (!profileEditMode) pendingAvatarB64 = null;
+    syncProfileEditor();
+    if (profileEditMode) $('profileDescription').focus();
+  });
 
   function prepareAvatar(file) {
     return new Promise(function (resolve, reject) {
@@ -3362,6 +3409,7 @@
     $('profileSaveBtn').disabled = true;
     call('updateProfile', $('profileDescription').value, pendingAvatarB64).then(function () {
       pendingAvatarB64 = null;
+      profileEditMode = false;
       return refreshMe();
     }).then(function () {
       $('profileMessage').textContent = 'Profile saved.';
@@ -3700,7 +3748,8 @@
     }
     list.forEach(function (u) {
       var row = document.createElement('div'); row.className = 'who-row';
-      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = u.n;
+      var nm = makeButton(u.n, function () { if (u.uid) openProfileByUid(u.uid); });
+      nm.className = 'online-profile-link';
       if (u.r) { var b = document.createElement('span'); b.className = 'badge'; b.textContent = u.r; nm.appendChild(b); }
       row.appendChild(nm);
       if (u.e) { var em = document.createElement('div'); em.className = 'em'; em.textContent = u.e; row.appendChild(em); }
@@ -3718,20 +3767,23 @@
     $('onlineTitle').textContent = 'Online';
   }
 
-  var peopleLoading = false;
+  var peopleLoading = false, peopleCache = [];
   function renderPeople(people) {
     var box = $('peopleList');
+    peopleCache = people || [];
     box.textContent = '';
-    if (!people.length) {
+    if (!peopleCache.length) {
       var empty = document.createElement('div');
       empty.className = 'empty';
       empty.textContent = 'No registered accounts yet.';
       box.appendChild(empty);
       return;
     }
-    people.forEach(function (person) {
-      var row = document.createElement('div');
+    peopleCache.forEach(function (person) {
+      var row = document.createElement('button');
+      row.type = 'button';
       row.className = 'directory-row';
+      row.addEventListener('click', function () { openProfile(person); });
       var avatar;
       if (person.avatarB64) {
         avatar = document.createElement('img');
@@ -3795,6 +3847,59 @@
     }
   }
 
+  function openProfile(person) {
+    if (!person) return;
+    $('publicProfileName').textContent = person.username || 'Member';
+    $('publicProfileRole').textContent = person.role || 'Member';
+    if (person.avatarB64) {
+      $('publicProfileAvatar').src = 'data:' + (person.avatarMime || 'image/jpeg') + ';base64,' + person.avatarB64;
+      $('publicProfileAvatar').hidden = false;
+      $('publicProfileInitial').hidden = true;
+    } else {
+      $('publicProfileAvatar').removeAttribute('src');
+      $('publicProfileAvatar').hidden = true;
+      $('publicProfileInitial').textContent = String(person.username || '?').charAt(0).toUpperCase();
+      $('publicProfileInitial').hidden = false;
+    }
+    $('publicProfileDescription').textContent = person.description || 'This player has not written a profile description yet.';
+    $('publicProfileStatus').textContent = person.online
+      ? (person.game ? 'Online · Playing ' + person.game : 'Online · In the menu')
+      : 'Offline';
+    $('publicProfileEditBtn').hidden = person.uid !== me.uid;
+    $('profileModal').hidden = false;
+    $('profileCloseBtn').focus();
+  }
+
+  function openProfileByUid(uid) {
+    if (!uid) return;
+    var found = peopleCache.find(function (person) { return person.uid === uid; });
+    if (found) { openProfile(found); return; }
+    call('getPeople').then(function (result) {
+      renderPeople(result.people || []);
+      var person = peopleCache.find(function (item) { return item.uid === uid; });
+      if (person) openProfile(person);
+      else setStatus('That profile is no longer available.', true);
+    }).catch(fail);
+  }
+
+  function closeProfileModal() {
+    $('profileModal').hidden = true;
+  }
+
+  function beginProfileEdit() {
+    if (!me.signedIn) { show('data'); return; }
+    closeProfileModal();
+    profileEditMode = true;
+    show('settings');
+    syncProfileEditor();
+    $('profileDescription').focus();
+  }
+  $('profileCloseBtn').addEventListener('click', closeProfileModal);
+  $('profileModal').addEventListener('click', function (event) {
+    if (event.target === $('profileModal')) closeProfileModal();
+  });
+  $('publicProfileEditBtn').addEventListener('click', beginProfileEdit);
+  $('peopleEditProfileBtn').addEventListener('click', beginProfileEdit);
   async function ping() {
     if (pinging) return;
     if (!me.signedIn) {
