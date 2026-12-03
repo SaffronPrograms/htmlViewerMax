@@ -31,3 +31,13 @@ After enabling Anonymous sign-in and publishing the rules, reload the GitHub Pag
 ## Local development
 
 Serve the repository over HTTP(S), rather than opening `menu.html` as a `file://` URL. For local testing, add the local host to Firebase Authentication's authorized domains.
+
+
+## Accounts, profiles and cloud storage
+
+- Enable **Email/Password** in Firebase Authentication. The account screen accepts a username and password; the adapter uses a private Firebase email-shaped username alias, so users do not need to provide an email address. Password recovery by email is not available with this username-only setup.
+- Data Management offers an account form and a per-account cloud backup for this browser's localStorage and IndexedDB. Firebase's own authentication database is excluded from backups.
+- The server-storage allowance is 20 MiB per account, measured using the encoded chunks and profile picture. Backups are gzip-compressed where the browser supports it and uploaded in small chunks.
+- Profile pictures, descriptions, and the in-game chat notification preference are stored with the account profile.
+- **Owner bootstrap:** register the account named `Garfield`, then copy its Firebase Authentication UID from Firebase Console → Authentication → Users. Set that UID as `ownerUid` in `js/firebase-config.js` and replace `__GARFIELD_UID__` in the Realtime Database rules with the same UID. Publish the updated rules. Never assign owner status based only on the public username.
+- The owner can then assign moderators using account usernames. Owner and moderator roles are checked by database rules, not just by hidden UI controls.
