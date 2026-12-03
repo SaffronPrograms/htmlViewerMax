@@ -809,7 +809,7 @@
       return requireRole(ctx, true).then(function () {
         message = cleanText(message, 300);
         if (!message) throw new Error('A message cannot be empty.');
-        return ctx.db.ref(CHAT_PATH).orderByChild('id').equalTo(Number(id)).once('value');
+        return ctx.db.ref(CHAT_PATH).orderByChild('id').equalTo(Number(id)).limitToFirst(1).once('value');
       }).then(function (snapshot) {
         var target = null;
         snapshot.forEach(function (child) { target = child.ref; });
