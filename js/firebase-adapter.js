@@ -16,6 +16,8 @@
   var ROLES_PATH = 'roles';
   var USER_DATA_PATH = 'userData';
   var BANS_PATH = 'bans';
+  var FEATURED_PATH = 'featuredLinks';
+  var UPDATES_PATH = 'siteUpdates';
   var OWNER_UID = String(CONFIG.ownerUid || '');
   var USER_DATA_LIMIT = 20 * 1024 * 1024;
   var MAX_BACKUP_CHUNKS = 78;
@@ -811,6 +813,106 @@
         snapshot.forEach(function (child) { tasks.push(child.ref.remove()); });
         if (!tasks.length) throw new Error('That chat message no longer exists.');
         return Promise.all(tasks).then(function () { return getLatestChat(ctx, ''); });
+      });
+    });
+  };
+
+  var localGetSavedLinks = api.getSavedLinks;
+  api.getSavedLinks = function () {
+    return run(function (ctx) {
+      var localLinks = typeof localGetSavedLinks === 'function' ? localGetSavedLinks() : [];
+      var user = ctx.auth.currentUser;
+      if (!user || user.isAnonymous) return localLinks;
+      return ctx.db.ref(FEATURED_PATH).once('value').then(function (snapshot) {
+        var remote = [];
+        snapshot.forEach(function (child) {
+          var item = child.val() || {};
+          if (item.name && item.url) {
+            remote.push({ id: child.key, name: cleanText(item.name, 60), url: String(item.url), builtin: true, remote: true });
+          }
+        });
+        return localLinks.concat(remote);
+      });
+    });
+  };
+
+  api.saveFeatured = function (id, name, url) {
+    return run(function (ctx) {
+      return requireRole(ctx, true).then(function () {
+        name = cleanText(name, 60);
+        url = String(url || '').trim();
+        var valid = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(?:blob|raw)\/[^/]+\/.+$/i.test(url) ||
+          /^https:\/\/github\.com\/[^/]+\/[^/]+\/tree\/[^/]+(?:\/.*)?$/i.test(url) ||
+          /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[^/]+\/.+$/i.test(url);
+        if (!name) throw new Error('Give the featured entry a name first.');
+        if (!valid) throw new Error('Use a public GitHub file or folder link over HTTPS.');
+        var staticLinks = Array.isArray(CFG.featured) ? CFG.featured : [];
+        if (staticLinks.some(function (item) { return String(item.name).toLowerCase() === name.toLowerCase(); })) {
+          throw new Error('That name is reserved by a built-in featured link.');
+        }
+        return ctx.db.ref(FEATURED_PATH).once('value').then(function (snapshot) {
+          var duplicate = false;
+          snapshot.forEach(function (child) {
+            var item = child.val() || {};
+            if (child.key !== String(id || '') && String(item.name || '').toLowerCase() === name.toLowerCase()) duplicate = true;
+          });
+          if (duplicate) throw new Error('A featured link with that name already exists.');
+          var ref = id ? ctx.db.ref(FEATURED_PATH + '/' + id) : ctx.db.ref(FEATURED_PATH).push();
+          return ref.set({ id: ref.key, name: name, url: url }).then(function () { return api.getSavedLinks(); });
+        });
+      });
+    });
+  };
+
+  api.deleteFeatured = function (id) {
+    return run(function (ctx) {
+      return requireRole(ctx, true).then(function () {
+        if (!id) throw new Error('Choose a featured link first.');
+        return ctx.db.ref(FEATURED_PATH + '/' + id).remove().then(function () { return api.getSavedLinks(); });
+      });
+    });
+  };
+
+  var localGetUpdates = api.getUpdates;
+  api.getUpdates = function () {
+    return run(function (ctx) {
+      var local = typeof localGetUpdates === 'function' ? localGetUpdates() : { updates: [], usig: '' };
+      var staticUpdates = (local.updates || []).map(function (item) {
+        return Object.assign({}, item, { builtin: true });
+      });
+      var user = ctx.auth.currentUser;
+      if (!user || user.isAnonymous) {
+        var localSig = hashString(JSON.stringify(staticUpdates));
+        return { usig: localSig, updates: staticUpdates };
+      }
+      return ctx.db.ref(UPDATES_PATH).once('value').then(function (snapshot) {
+        var remote = [];
+        snapshot.forEach(function (child) {
+          var item = child.val() || {};
+          if (item.text) remote.push({ id: child.key, t: Number(item.t) || 0, text: cleanText(item.text, 200), builtin: false });
+        });
+        var updates = staticUpdates.concat(remote).sort(function (x, y) { return y.t - x.t; });
+        return { usig: hashString(JSON.stringify(updates)), updates: updates };
+      });
+    });
+  };
+
+  api.postUpdate = function (text) {
+    return run(function (ctx) {
+      text = cleanText(text, 200);
+      if (!text) throw new Error('Write an update first.');
+      return requireRole(ctx, true).then(function () {
+        var ref = ctx.db.ref(UPDATES_PATH).push();
+        return ref.set({ id: ref.key, t: firebase.database.ServerValue.TIMESTAMP, text: text })
+          .then(function () { return api.getUpdates(); });
+      });
+    });
+  };
+
+  api.deleteUpdate = function (id) {
+    return run(function (ctx) {
+      return requireRole(ctx, true).then(function () {
+        return ctx.db.ref(UPDATES_PATH + '/' + id).remove().then(function () { return api.getUpdates(); });
       });
     });
   };
