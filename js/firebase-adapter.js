@@ -56,6 +56,7 @@
       return new Error('Incorrect username or password.');
     }
     if (code === 'auth/weak-password') return new Error('Choose a password with at least 8 characters.');
+    if (code === 'auth/credential-already-in-use') return new Error('That username already has an account. Sign in with it instead.');
     if (code === 'auth/unauthorized-domain') {
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
     }
@@ -546,7 +547,17 @@
 
   api.signOutAccount = function () {
     return run(function (ctx) {
-      return ctx.auth.signOut().then(function () { return { ok: true }; });
+      var user = ctx.auth.currentUser;
+      var session = presenceSession && user && presenceSession.uid === user.uid ? presenceSession : null;
+      var cleanup = Promise.resolve();
+      if (session) {
+        ctx.db.ref('.info/connected').off('value', session.listener);
+        cleanup = session.ref.remove().catch(function () {});
+        presenceSession = null;
+      }
+      return cleanup.then(function () {
+        return ctx.auth.signOut();
+      }).then(function () { return { ok: true }; });
     });
   };
 
