@@ -953,8 +953,11 @@
       });
       var user = ctx.auth.currentUser;
       if (!user || user.isAnonymous) {
-        var localSig = hashString(JSON.stringify(staticUpdates));
-        return { usig: localSig, updates: staticUpdates };
+        return ctx.db.ref(HIDDEN_BUILTIN_UPDATES_PATH).once('value').then(function (snapshot) {
+          var hidden = snapshot.val() || {};
+          var visibleStatic = staticUpdates.filter(function (item) { return hidden[String(item.id)] !== true; });
+          return { usig: hashString(JSON.stringify(visibleStatic)), updates: visibleStatic };
+        });
       }
       return Promise.all([
         ctx.db.ref(UPDATES_PATH).once('value'),
