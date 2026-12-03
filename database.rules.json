@@ -16,7 +16,7 @@
         ".validate": "newData.hasChildren(['username', 'description', 'avatarB64', 'avatarMime', 'chatName', 'notifyChat'])",
         "username": { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_]{3,20}$/)" },
         "description": { ".validate": "newData.isString() && newData.val().length <= 160" },
-        "avatarB64": { ".validate": "newData.isString() && newData.val().length <= 200000" },
+        "avatarB64": { ".validate": "newData.isString() && newData.val().length <= 200000 && newData.val().length + (root.child('userData').child($uid).child('manifest').child('encodedBytes').val() === null ? 0 : root.child('userData').child($uid).child('manifest').child('encodedBytes').val()) <= 20971520" },
         "avatarMime": { ".validate": "newData.isString() && (newData.val() === '' || newData.val() === 'image/jpeg')" },
         "chatName": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
         "notifyChat": { ".validate": "newData.isBoolean()" },
@@ -123,7 +123,7 @@
         ".read": "auth != null && auth.uid === $uid",
         "manifest": {
           ".write": "auth != null && auth.uid === $uid",
-          ".validate": "newData.hasChildren(['count', 'encodedBytes', 'originalBytes', 'compressed', 'updatedAt', 'format']) && newData.child('count').val() <= 78 && newData.child('count').val() >= 1 && newData.child('encodedBytes').val() <= 20447232 && newData.child('encodedBytes').val() >= 1 && newData.child('format').val() === 'html-viewer-data'",
+          ".validate": "newData.hasChildren(['count', 'encodedBytes', 'originalBytes', 'compressed', 'updatedAt', 'format']) && newData.child('count').val() <= 78 && newData.child('count').val() >= 1 && newData.child('encodedBytes').val() <= 20447232 && newData.child('encodedBytes').val() + root.child('profiles').child($uid).child('avatarB64').val().length <= 20971520 && newData.child('encodedBytes').val() >= 1 && newData.child('format').val() === 'html-viewer-data'",
           "count": { ".validate": "newData.isNumber() && newData.val() <= 78 && newData.val() >= 1" },
           "encodedBytes": { ".validate": "newData.isNumber() && newData.val() <= 20447232 && newData.val() >= 1" },
           "originalBytes": { ".validate": "newData.isNumber() && newData.val() >= 0" },
