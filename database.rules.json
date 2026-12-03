@@ -35,12 +35,12 @@
       }
     },
     "chatMessages": {
-      ".read": "auth != null && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))",
+      ".read": "auth != null && ((!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now)) || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))",
       ".indexOn": ["id"],
       "$messageId": {
         ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && !root.child('bans').child(auth.uid).exists()) || (data.exists() && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')))",
         ".validate": "newData.hasChildren(['id', 'uid', 'u', 'e', 'm'])",
-        "id": { ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 30000" },
+        "id": { ".validate": "newData.isNumber() && ((data.exists() && newData.val() === data.val()) || (newData.val() >= now - 300000 && newData.val() <= now + 30000))" },
         "uid": { ".validate": "newData.isString() && (newData.val() === auth.uid || (data.exists() && newData.val() === data.val()))" },
         "u": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
         "e": { ".validate": "newData.isString() && newData.val().length === 0" },
