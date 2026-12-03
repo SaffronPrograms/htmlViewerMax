@@ -11,6 +11,15 @@
   var IMAGE_PATH = 'chatImages';
   var PRESENCE_PATH = 'presence';
   var CHAT_NAMES_PATH = 'chatNames';
+  var PROFILES_PATH = 'profiles';
+  var ACCOUNT_NAMES_PATH = 'accountNames';
+  var ROLES_PATH = 'roles';
+  var USER_DATA_PATH = 'userData';
+  var BANS_PATH = 'bans';
+  var OWNER_UID = String(CONFIG.ownerUid || '');
+  var USER_DATA_LIMIT = 20 * 1024 * 1024;
+  var MAX_BACKUP_CHUNKS = 78;
+  var MAX_BACKUP_CHUNK_CHARS = 262144;
   var CHAT_MAX = 60;
   var CHAT_PAGE = 40;
   var IMAGE_MAX_BYTES = 300000;
@@ -67,11 +76,7 @@
           if (unsubscribe) unsubscribe();
           if (err) { reject(err); return; }
           var current = auth.currentUser;
-          var session = current && current.isAnonymous
-            ? Promise.resolve()
-            : (current ? auth.signOut() : Promise.resolve()).then(function () {
-                return auth.signInAnonymously();
-              });
+          var session = current ? Promise.resolve() : auth.signInAnonymously();
           session.then(function () {
             resolve({ auth: auth, db: db });
           }).catch(reject);
@@ -103,18 +108,138 @@
 
   function authenticatedUser(ctx) {
     var user = ctx.auth.currentUser;
-    if (!user) throw new Error('Chat is connecting. Please try again in a moment.');
+    if (!user || user.isAnonymous) {
+      throw new Error('Create an account or sign in first. Open Data Management → Account.');
+    }
     return user;
   }
 
-  function profileOf(user) {
-    return {
-      email: '',
-      name: '',
-      photoURL: '',
-      role: 'user',
-      signedIn: !!user
-    };
+  function cleanUsername(value) {
+    var username = String(value || '').trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      throw new Error('Usernames must be 3–20 characters and use only letters, numbers or underscores.');
+    }
+    return username;
+  }
+
+  function accountEmail(username) {
+    // Firebase Email/Password requires an email-shaped identifier. This private alias
+    // lets the visible account flow use username + password without collecting email.
+    return cleanUsername(username) + '@chatroom-b558b.firebaseapp.com';
+  }
+
+  function usernameKey(username) {
+    return cleanUsername(username);
+  }
+
+  function accountProfile(ctx, user) {
+    if (!user || user.isAnonymous) {
+      return Promise.resolve({
+        uid: '',
+        username: '',
+        description: '',
+        avatarB64: '',
+        notifyChat: false,
+        role: 'guest',
+        signedIn: false
+      });
+    }
+    return Promise.all([
+      ctx.db.ref(PROFILES_PATH + '/' + user.uid).once('value'),
+      ctx.db.ref(ROLES_PATH + '/' + user.uid).once('value')
+    ]).then(function (snaps) {
+      var data = snaps[0].val() || {};
+      var roleData = snaps[1].val() || {};
+      var role = user.uid === OWNER_UID && OWNER_UID ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : 'user');
+      return {
+        uid: user.uid,
+        username: cleanText(data.username, 20),
+        description: cleanText(data.description, 160),
+        avatarB64: typeof data.avatarB64 === 'string' ? data.avatarB64 : '',
+        avatarMime: data.avatarMime || '',
+        notifyChat: data.notifyChat === true,
+        role: role,
+        signedIn: true
+      };
+    });
+  }
+
+  function requireRole(ctx, allowModerator) {
+    var user = authenticatedUser(ctx);
+    return ctx.db.ref(ROLES_PATH + '/' + user.uid).once('value').then(function (snapshot) {
+      var role = user.uid === OWNER_UID && OWNER_UID ? 'owner' : ((snapshot.val() || {}).role || 'user');
+      if (role !== 'owner' && !(allowModerator && role === 'moderator')) {
+        throw new Error('You do not have permission to do that.');
+      }
+      return { user: user, role: role };
+    });
+  }
+
+  function lookupAccount(ctx, username) {
+    username = cleanUsername(username);
+    return ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username)).once('value').then(function (snapshot) {
+      var uid = snapshot.val();
+      if (!uid) throw new Error('No account was found with that username.');
+      return { uid: String(uid), username: username };
+    });
+  }
+
+  function ensureAccountName(ctx, uid, username) {
+    var ref = ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username));
+    return ref.transaction(function (current) {
+      if (current && current !== uid) return;
+      return uid;
+    }, undefined, false).then(function (result) {
+      if (!result.committed) throw new Error('That username is already registered.');
+      return ref.once('value');
+    });
+  }
+
+  function accountCreate(ctx, username, password) {
+    username = cleanUsername(username);
+    password = String(password || '');
+    if (password.length < 8 || password.length > 128) {
+      throw new Error('Passwords must be at least 8 characters long.');
+    }
+    var auth = ctx.auth;
+    var credential = firebase.auth.EmailAuthProvider.credential(accountEmail(username), password);
+    var current = auth.currentUser;
+    var create = current && current.isAnonymous
+      ? current.linkWithCredential(credential)
+      : auth.createUserWithEmailAndPassword(accountEmail(username), password);
+
+    return create.then(function (result) {
+      var user = result.user;
+      return ensureAccountName(ctx, user.uid, username).then(function () {
+        return ctx.db.ref(PROFILES_PATH + '/' + user.uid).update({
+          username: username,
+          description: '',
+          avatarB64: '',
+          avatarMime: '',
+          notifyChat: false,
+          createdAt: firebase.database.ServerValue.TIMESTAMP
+        });
+      }).then(function () {
+        return accountProfile(ctx, user);
+      }).catch(function (err) {
+        if (user && user.isAnonymous === false) {
+          return user.delete().catch(function () {}).then(function () { throw err; });
+        }
+        throw err;
+      });
+    });
+  }
+
+  function accountSignIn(ctx, username, password) {
+    username = cleanUsername(username);
+    password = String(password || '');
+    if (!password) throw new Error('Enter your password.');
+    return ctx.auth.signInWithEmailAndPassword(accountEmail(username), password)
+      .then(function (result) { return accountProfile(ctx, result.user); });
+  }
+
+  function userDataRef(ctx) {
+    return ctx.db.ref(USER_DATA_PATH + '/' + authenticatedUser(ctx).uid);
   }
 
   function nameKey(name) {
@@ -361,7 +486,161 @@
   }
 
   api.getMe = function () {
-    return run(function (ctx) { return profileOf(ctx.auth.currentUser); });
+    return run(function (ctx) { return accountProfile(ctx, ctx.auth.currentUser); });
+  };
+
+  api.registerAccount = function (username, password) {
+    return run(function (ctx) { return accountCreate(ctx, username, password); });
+  };
+
+  api.signInAccount = function (username, password) {
+    return run(function (ctx) { return accountSignIn(ctx, username, password); });
+  };
+
+  api.signOutAccount = function () {
+    return run(function (ctx) {
+      return ctx.auth.signOut().then(function () { return ctx.auth.signInAnonymously(); })
+        .then(function () { return { ok: true }; });
+    });
+  };
+
+  api.updateProfile = function (description, avatarB64) {
+    return run(function (ctx) {
+      var user = authenticatedUser(ctx);
+      description = cleanText(description, 160);
+      avatarB64 = avatarB64 === null || avatarB64 === undefined ? null : String(avatarB64);
+      if (avatarB64 !== null && avatarB64.length > 200000) {
+        throw new Error('Profile pictures must be under 150 KB.');
+      }
+      var update = { description: description };
+      if (avatarB64 !== null) {
+        if (avatarB64 && !/^[A-Za-z0-9+/]+={0,2}$/.test(avatarB64)) throw new Error('The profile picture data is invalid.');
+        update.avatarB64 = avatarB64;
+        update.avatarMime = avatarB64 ? 'image/jpeg' : '';
+      }
+      return ctx.db.ref(PROFILES_PATH + '/' + user.uid).update(update)
+        .then(function () { return accountProfile(ctx, user); });
+    });
+  };
+
+  api.updateAccountSettings = function (settings) {
+    return run(function (ctx) {
+      var user = authenticatedUser(ctx);
+      settings = settings || {};
+      return ctx.db.ref(PROFILES_PATH + '/' + user.uid).update({
+        notifyChat: settings.notifyChat === true
+      }).then(function () { return accountProfile(ctx, user); });
+    });
+  };
+
+  api.getStorageUsage = function () {
+    return run(function (ctx) {
+      var user = authenticatedUser(ctx);
+      return Promise.all([
+        userDataRef(ctx).child('manifest').once('value'),
+        ctx.db.ref(PROFILES_PATH + '/' + user.uid).once('value')
+      ]).then(function (snaps) {
+        var manifest = snaps[0].val() || {};
+        var profile = snaps[1].val() || {};
+        var backupBytes = Math.max(0, Number(manifest.encodedBytes) || 0);
+        var avatarBytes = String(profile.avatarB64 || '').length;
+        var used = backupBytes + avatarBytes;
+        return {
+          used: used,
+          backupBytes: backupBytes,
+          avatarBytes: avatarBytes,
+          limit: USER_DATA_LIMIT,
+          percent: Math.min(100, used / USER_DATA_LIMIT * 100),
+          updatedAt: Number(manifest.updatedAt) || 0,
+          hasBackup: !!manifest.count
+        };
+      });
+    });
+  };
+
+  api.saveCloudBackup = function (chunks, meta) {
+    return run(function (ctx) {
+      var user = authenticatedUser(ctx);
+      if (!Array.isArray(chunks) || !chunks.length || chunks.length > MAX_BACKUP_CHUNKS) {
+        throw new Error('This backup is larger than your 20 MB account storage allowance.');
+      }
+      var encodedBytes = 0;
+      chunks.forEach(function (chunk) {
+        if (typeof chunk !== 'string' || !chunk.length || chunk.length > MAX_BACKUP_CHUNK_CHARS ||
+            !/^[A-Za-z0-9+/]+={0,2}$/.test(chunk)) {
+          throw new Error('A backup chunk is invalid or too large.');
+        }
+        encodedBytes += chunk.length;
+      });
+      return Promise.all([
+        userDataRef(ctx).child('manifest').once('value'),
+        ctx.db.ref(PROFILES_PATH + '/' + user.uid + '/avatarB64').once('value')
+      ]).then(function (snaps) {
+        var old = snaps[0].val() || {};
+        var avatarBytes = String(snaps[1].val() || '').length;
+        if (encodedBytes + avatarBytes > USER_DATA_LIMIT) {
+          throw new Error('This backup would exceed your 20 MB account storage allowance. Remove some browser data and try again.');
+        }
+        var chunksRef = userDataRef(ctx).child('chunks');
+        return (async function () {
+          for (var i = 0; i < chunks.length; i++) {
+            var key = String(i).padStart(2, '0');
+            await chunksRef.child(key).set(chunks[i]);
+          }
+          for (var j = chunks.length; j < Math.min(MAX_BACKUP_CHUNKS, Number(old.count) || 0); j++) {
+            await chunksRef.child(String(j).padStart(2, '0')).remove();
+          }
+          var manifest = {
+            count: chunks.length,
+            encodedBytes: encodedBytes,
+            originalBytes: Math.max(0, Number(meta && meta.originalBytes) || 0),
+            compressed: !!(meta && meta.compressed),
+            updatedAt: Date.now(),
+            format: 'html-viewer-data'
+          };
+          await userDataRef(ctx).child('manifest').set(manifest);
+          return manifest;
+        })();
+      });
+    });
+  };
+
+  api.getCloudBackup = function () {
+    return run(function (ctx) {
+      authenticatedUser(ctx);
+      return userDataRef(ctx).once('value').then(function (snapshot) {
+        var data = snapshot.val() || {};
+        var manifest = data.manifest || {};
+        if (!manifest.count) throw new Error('You do not have a cloud backup yet.');
+        var chunks = [];
+        for (var i = 0; i < Number(manifest.count); i++) {
+          var value = data.chunks && data.chunks[String(i).padStart(2, '0')];
+          if (typeof value !== 'string') throw new Error('The cloud backup is incomplete. Save a new backup first.');
+          chunks.push(value);
+        }
+        return { manifest: manifest, chunks: chunks };
+      });
+    });
+  };
+
+  api.listenChatNotifications = function (callback) {
+    return run(function (ctx) {
+      authenticatedUser(ctx);
+      if (typeof callback !== 'function') throw new Error('A notification callback is required.');
+      var ref = ctx.db.ref(CHAT_PATH).orderByChild('id').limitToLast(CHAT_MAX);
+      return ref.once('value').then(function (snapshot) {
+        var lastId = 0;
+        snapshot.forEach(function (child) { lastId = Math.max(lastId, Number(child.child('id').val()) || 0); });
+        var handler = function (child) {
+          var message = normalizeMessage(child.val());
+          if (!message || message.id <= lastId) return;
+          lastId = message.id;
+          callback(message);
+        };
+        ref.on('child_added', handler);
+        return function () { ref.off('child_added', handler); };
+      });
+    });
   };
 
   api.claimChatName = function (name, previousName) {
