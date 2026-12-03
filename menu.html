@@ -1774,6 +1774,59 @@
   });
 })();
 <\/script>`;
+  function ensureGameNotice(tab) {
+    var doc = tab.document;
+    var styleId = 'hvm-notice-style';
+    if (!doc.getElementById(styleId)) {
+      var style = doc.createElement('style');
+      style.id = styleId;
+      style.textContent = '#hvm-chat-notice{position:fixed!important;z-index:2147483647!important;top:16px!important;right:16px!important;max-width:min(360px,calc(100vw - 32px))!important;padding:12px 15px!important;background:rgba(12,18,24,.96)!important;color:#fff!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:10px!important;box-shadow:0 8px 30px rgba(0,0,0,.4)!important;font:14px/1.4 system-ui,sans-serif!important;opacity:0;transform:translateY(-8px);transition:opacity .18s ease,transform .18s ease;pointer-events:none!important}#hvm-chat-notice.show{opacity:1;transform:translateY(0)}#hvm-chat-notice strong{display:block;font-size:12px;opacity:.78;margin-bottom:3px}#hvm-chat-notice span{display:block;overflow-wrap:anywhere}';
+      (doc.head || doc.documentElement).appendChild(style);
+    }
+    var box = doc.getElementById('hvm-chat-notice');
+    if (!box) {
+      box = doc.createElement('div');
+      box.id = 'hvm-chat-notice';
+      box.setAttribute('aria-live', 'polite');
+      var title = doc.createElement('strong');
+      title.textContent = 'NEW CHAT MESSAGE';
+      var body = doc.createElement('span');
+      box.appendChild(title);
+      box.appendChild(body);
+      (doc.body || doc.documentElement).appendChild(box);
+    } else {
+      if (!box.querySelector('strong')) {
+        var heading = doc.createElement('strong');
+        heading.textContent = 'NEW CHAT MESSAGE';
+        box.appendChild(heading);
+      }
+      if (!box.querySelector('span')) box.appendChild(doc.createElement('span'));
+    }
+    return box;
+  }
+
+  function showGameNotice(entry, message) {
+    try {
+      var tab = entry.tab;
+      var box = ensureGameNotice(tab);
+      box.querySelector('strong').textContent = 'NEW CHAT MESSAGE';
+      box.querySelector('span').textContent = String(message || '').slice(0, 120);
+      box.hidden = false;
+      if (tab.requestAnimationFrame) tab.requestAnimationFrame(function () { box.classList.add('show'); });
+      else box.classList.add('show');
+      clearTimeout(entry.noticeTimer);
+      entry.noticeTimer = setTimeout(function () {
+        try {
+          box.classList.remove('show');
+          setTimeout(function () { try { box.hidden = true; } catch (e) {} }, 220);
+        } catch (e) {}
+      }, 4200);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function render(tab, html) {
     var markup = String(html || '');
     if (markup.toLowerCase().indexOf('hvm-chat-notice') < 0) {
@@ -1781,6 +1834,8 @@
       else markup += gameNotificationBridge;
     }
     tab.document.open(); tab.document.write(markup); tab.document.close();
+    // Install from the viewer itself as well, so game-page CSP rules cannot block the notice script.
+    try { ensureGameNotice(tab); } catch (e) { /* The page may have navigated away. */ }
   }
 
   function notifyGameTabs(message) {
@@ -1789,7 +1844,11 @@
       message: message && /^\[\[i:/.test(String(message.m || '')) ? 'Sent a picture' : String(message && message.m || '')
     };
     (games || []).forEach(function (entry) {
-      try { if (entry.tab && !entry.tab.closed) entry.tab.postMessage(payload, '*'); } catch (e) { /* tab closed */ }
+      if (!entry.tab || entry.tab.closed) return;
+      // Same-origin about:blank game tabs can be updated directly; use postMessage if they navigated cross-origin.
+      if (!showGameNotice(entry, payload.message)) {
+        try { entry.tab.postMessage(payload, '*'); } catch (e) { /* tab closed */ }
+      }
     });
   }
 
