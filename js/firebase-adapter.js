@@ -885,7 +885,8 @@
   api.deleteChatMessage = function (id) {
     return run(function (ctx) {
       return requireRole(ctx, true).then(function () {
-        return ctx.db.ref(CHAT_PATH).orderByChild('id').equalTo(Number(id)).once('value');
+        // The chat read rule requires a bounded query. Message IDs are unique, so one result is enough.
+        return ctx.db.ref(CHAT_PATH).orderByChild('id').equalTo(Number(id)).limitToFirst(1).once('value');
       }).then(function (snapshot) {
         var tasks = [];
         snapshot.forEach(function (child) { tasks.push(child.ref.remove()); });
