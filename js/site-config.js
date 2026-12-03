@@ -163,12 +163,12 @@ window.HV_CONFIG = {
     {
       "id": 3,
       "t": 1794960000000,
-      "text": "Your Google email is your account. Owners can make moderators from the Staff screen."
+      "text": "Your username and password protect your account. Owners can make moderators from the Staff screen."
     },
     {
       "id": 2,
       "t": 1794960000000,
-      "text": "Chat has a filter box and shows emails. Moderators can edit and delete messages."
+      "text": "Chat has a filter box and account profiles. Moderators can edit and delete messages."
     },
     {
       "id": 1,
