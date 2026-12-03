@@ -414,7 +414,7 @@
     var username = cleanText(row && row.u, 20);
     var email = ''; // Never expose account email addresses in public chat messages.
     var message = String(row && row.m || '').slice(0, 300);
-    return id && username ? { id: id, u: username, e: email, m: message, ed: row.ed ? 1 : 0, r: '' } : null;
+    return id && username ? { id: id, uid: String(row && row.uid || ''), u: username, e: email, m: message, ed: row.ed ? 1 : 0, r: '' } : null;
   }
 
   function readMessages(snapshot) {
