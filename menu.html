@@ -777,6 +777,7 @@
     if (name === 'html') { showFolder(false); refreshLinks(); }
     if (name === 'chat') chatEnter();
     if (name === 'staff') loadStaff();
+    if (name === 'settings') syncProfileEditor();
     if (name === 'home' || name === 'html') refreshMe();
     if (name === 'data') { $('dataLog').textContent = ''; cancelImport(); disarmClear(); syncAccountPanels(); refreshStorageUsage(); }
     window.scrollTo(0, 0);
@@ -2630,7 +2631,7 @@
       acts.appendChild(confirmButton('Delete', function () {
         call('deleteChatMessage', m.id).then(function (res) { dropHist(m.id); chatResult(res); setStatus('message deleted'); }).catch(fail);
       }));
-      if (m.e && m.e !== me.email && m.r !== 'owner' && (me.role === 'owner' || m.r !== 'moderator')) {
+      if (m.uid && m.uid !== me.uid && m.r !== 'owner' && (me.role === 'owner' || (me.role === 'moderator' && m.r !== 'moderator'))) {
         acts.appendChild(makeButton('Ban', function () { banFromRow(m); }));
       }
       row.appendChild(acts);
@@ -2958,9 +2959,9 @@
     call('getStaff').then(renderStaff).catch(function (e) { $('ownerList').textContent = ''; fail(e); });
   }
   function addMod() {
-    var email = $('modEmail').value.trim().toLowerCase();
-    if (!email) { setStatus('Type an email address first.', true); return; }
-    call('setModerator', email, true).then(function (r) { $('modEmail').value = ''; renderStaff(r); setStatus(email + ' is now a moderator'); }).catch(fail);
+    var username = $('modEmail').value.trim().toLowerCase();
+    if (!username) { setStatus('Type a username first.', true); return; }
+    call('setModerator', username, true).then(function (r) { $('modEmail').value = ''; renderStaff(r); setStatus(username + ' is now a moderator'); }).catch(fail);
   }
   $('modAdd').addEventListener('click', addMod);
   $('modEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') addMod(); });
@@ -3011,21 +3012,24 @@
     call('getBans').then(renderBans).catch(function (e) { $('banList').textContent = ''; fail(e); });
   }
   function addBan() {
-    var email = $('banEmail').value.trim().toLowerCase();
-    if (!email) { setStatus('Type an email address first.', true); return; }
-    call('banUser', email, Number($('banLen').value)).then(function (r) {
+    var username = $('banEmail').value.trim().toLowerCase();
+    if (!username) { setStatus('Type a username first.', true); return; }
+    call('banUser', username, Number($('banLen').value)).then(function (r) {
       $('banEmail').value = '';
       renderBans(r);
-      setStatus('banned ' + email);
+      setStatus('banned ' + username);
     }).catch(fail);
   }
   function banFromRow(m) {
-    var ans = window.prompt('Ban ' + m.e + ' from chat for how long?\n\nExamples: 10m, 2h, 1d, 1w, forever', '1h');
+    var profile = m.uid && chat.profiles[m.uid];
+    var username = profile && profile.username ? profile.username : '';
+    if (!username) { setStatus('Could not identify this account for moderation.', true); return; }
+    var ans = window.prompt('Ban ' + m.u + ' from chat for how long?\n\nExamples: 10m, 2h, 1d, 1w, forever', '1h');
     if (ans === null) return;
     var minutes = parseDuration(ans);
     if (minutes === null) { setStatus('Use a length like 10m, 2h, 1d, 1w or forever.', true); return; }
-    call('banUser', m.e, minutes).then(function () {
-      setStatus('banned ' + m.e + ' (' + fmtLeft(minutes ? Date.now() + minutes * 60000 : 0) + ')');
+    call('banUser', username, minutes).then(function () {
+      setStatus('banned ' + m.u + ' (' + fmtLeft(minutes ? Date.now() + minutes * 60000 : 0) + ')');
     }).catch(fail);
   }
   $('banAdd').addEventListener('click', addBan);
@@ -3627,6 +3631,12 @@
 
   async function ping() {
     if (pinging) return;
+    if (!me.signedIn) {
+      renderOnline([]);
+      var onlineEmpty = $('onlineList').firstChild;
+      if (onlineEmpty) onlineEmpty.textContent = 'Sign in to see who is online.';
+      return;
+    }
     pinging = true;
     var g = currentGame();
     lastGame = g;
