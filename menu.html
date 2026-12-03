@@ -395,6 +395,8 @@
   select option { background: var(--bg); color: var(--fg); }
   .msg .mail { font-size: 11px; color: var(--dim); word-break: break-all; }
   .msg .meta { justify-content: space-between; }
+  .msg-avatar { width: 26px; height: 26px; object-fit: cover; border-radius: 50%; vertical-align: middle; border: 1px solid var(--line); }
+  .msg-description { color: var(--dim); font-size: 11px; margin: 2px 0 5px; }
   .sendrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .sendrow .btn { width: auto; margin: 0; white-space: nowrap; }
   .sendrow input[type="text"] { flex: 1 1 160px; min-width: 0; width: auto; }
@@ -1715,7 +1717,51 @@
       return d;
     } catch (e) { return null; }
   }
-  function render(tab, html) { tab.document.open(); tab.document.write(html); tab.document.close(); }
+  var gameNotificationBridge = `
+<style id="hvm-notice-style">
+#hvm-chat-notice{position:fixed;z-index:2147483647;top:16px;right:16px;max-width:min(360px,calc(100vw - 32px));padding:12px 15px;background:rgba(12,18,24,.94);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.35);font:14px/1.4 system-ui,sans-serif;opacity:0;transform:translateY(-8px);transition:opacity .18s ease,transform .18s ease;pointer-events:none}
+#hvm-chat-notice.show{opacity:1;transform:translateY(0)}
+#hvm-chat-notice strong{display:block;font-size:12px;opacity:.78;margin-bottom:3px}
+#hvm-chat-notice span{display:block;overflow-wrap:anywhere}
+</style>
+<div id="hvm-chat-notice" aria-live="polite" hidden><strong>NEW CHAT MESSAGE</strong><span></span></div>
+<script>
+(function(){
+  var timer=0;
+  window.addEventListener('message',function(event){
+    if(event.source!==window.opener||!event.data||event.data.type!=='hvm-chat-notification')return;
+    var box=document.getElementById('hvm-chat-notice');
+    if(!box)return;
+    var detail=event.data;
+    var title=box.querySelector('strong'),body=box.querySelector('span');
+    title.textContent='NEW CHAT MESSAGE · '+String(detail.username||'Someone').slice(0,20);
+    body.textContent=String(detail.message||'').slice(0,120);
+    box.hidden=false;
+    requestAnimationFrame(function(){box.classList.add('show');});
+    clearTimeout(timer);
+    timer=setTimeout(function(){box.classList.remove('show');setTimeout(function(){box.hidden=true;},220);},4200);
+  });
+})();
+</script>`;
+  function render(tab, html) {
+    var markup = String(html || '');
+    if (markup.toLowerCase().indexOf('hvm-chat-notice') < 0) {
+      if (/<\\/body\\s*>/i.test(markup)) markup = markup.replace(/<\\/body\\s*>/i, gameNotificationBridge + '</body>');
+      else markup += gameNotificationBridge;
+    }
+    tab.document.open(); tab.document.write(markup); tab.document.close();
+  }
+
+  function notifyGameTabs(message) {
+    var payload = {
+      type: 'hvm-chat-notification',
+      username: cleanName(message && message.u) || 'Someone',
+      message: message && /^\\[\\[i:/.test(String(message.m || '')) ? 'Sent a picture' : String(message && message.m || '')
+    };
+    (games || []).forEach(function (entry) {
+      try { if (entry.tab && !entry.tab.closed) entry.tab.postMessage(payload, '*'); } catch (e) { /* tab closed */ }
+    });
+  }
 
   /* ---------- local file ---------- */
   var fileContents = '';
@@ -2307,7 +2353,7 @@
                   holds. The server's answer replaces the dimmed copy; a failed send stays with Retry / Remove.
        receiving  each poll sends the signature of the room it already has. If nothing changed the server answers
                   with a tiny { same: true }. Polling is fast while chat is active and slows down when it is quiet. */
-  var chat = { user: '', busy: false, draining: false, q: '', list: [], pending: [], sig: '', srvSig: '',
+  var chat = { user: '', busy: false, draining: false, q: '', list: [], pending: [], sig: '', srvSig: '', profiles: {},
                editing: 0, first: true, active: 0, timer: 0, failed: false, tmp: 0, atBottom: true,
                hist: [], moreOlder: false, winMore: false, exhausted: false, loadingOlder: false, atStart: false };
   var HIST_MAX = 800;   // most messages kept on screen above the live ones
@@ -2552,9 +2598,18 @@
     var when = document.createElement('span'); when.textContent = new Date(m.id).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     meta.appendChild(who); meta.appendChild(when);
     row.appendChild(meta);
-    if (m.e) {
-      var mail = document.createElement('div'); mail.className = 'mail'; mail.textContent = m.e;
-      row.appendChild(mail);
+    var profile = m.uid && chat.profiles[m.uid] ? chat.profiles[m.uid] : null;
+    if (profile && profile.avatarB64) {
+      var avatar = document.createElement('img');
+      avatar.className = 'msg-avatar';
+      avatar.alt = '';
+      avatar.src = 'data:' + (profile.avatarMime || 'image/jpeg') + ';base64,' + profile.avatarB64;
+      row.insertBefore(avatar, meta);
+    }
+    if (profile && profile.description) {
+      var about = document.createElement('div'); about.className = 'msg-description';
+      about.textContent = profile.description;
+      row.appendChild(about);
     }
     var body = document.createElement('div'); body.className = 'body';
     if (stk) {
@@ -2681,7 +2736,7 @@
     else if (chat.atStart) items.push({ key: 'start', make: buildStartRow, sig: 'start' });
     chat.hist.concat(chat.list).forEach(function (m) {
       items.push({ key: 'm' + m.id, make: function () { return buildRow(m); },
-                   sig: me.role + '|' + chat.user + '|' + m.u + '|' + (m.e || '') + '|' + (m.r || '') + '|' + (m.ed ? 1 : 0) + '|' + m.m });
+                   sig: me.role + '|' + chat.user + '|' + m.u + '|' + (m.e || '') + '|' + (m.r || '') + '|' + (m.ed ? 1 : 0) + '|' + m.m + '|' + ((chat.profiles[m.uid] || {}).avatarB64 || '') + '|' + ((chat.profiles[m.uid] || {}).description || '') });
     });
     chat.pending.forEach(function (p) {
       items.push({ key: 'p' + p.tmp, make: function () { return buildPendingRow(p); }, sig: p.state + '|' + p.m });
@@ -2734,6 +2789,7 @@
 
   function chatResult(res) {
     if (res.role && res.role !== me.role) { me.role = res.role; applyRole(); }
+    if (res.profiles) chat.profiles = res.profiles;
     var banned = res.banned || null;
     $('banNote').hidden = !banned;
     if (banned) {
@@ -3395,7 +3451,7 @@
     } catch (e) { throw new Error('Browser storage is blocked. Allow site data for this browser and try again.'); }
     dlog('localStorage: ' + Object.keys(ls).length + ' keys');
     if (!indexedDB.databases) throw new Error('This browser can\'t list IndexedDB databases. Use a recent Chrome or Edge.');
-    var dbs = await indexedDB.databases();
+    var dbs = (await indexedDB.databases()).filter(function (db) { return !/firebase/i.test(String(db.name || '')); });
     var parts = ['{"format":"html-viewer-data","version":1,"exportedAt":' + JSON.stringify(new Date().toISOString()) +
                  ',"localStorage":' + JSON.stringify(ls) + ',"indexedDB":['];
     for (var d = 0; d < dbs.length; d++) {
@@ -3458,7 +3514,7 @@
       dlog('localStorage: ' + doomed.length + ' keys cleared');
     } catch (e) { throw new Error('Browser storage is blocked. Allow site data for this browser and try again.'); }
     if (!indexedDB.databases) throw new Error('This browser can\'t list IndexedDB databases. Use a recent Chrome or Edge.');
-    var dbs = await indexedDB.databases();
+    var dbs = (await indexedDB.databases()).filter(function (db) { return !/firebase/i.test(String(db.name || '')); });
     for (var d = 0; d < dbs.length; d++) { await deleteDb(dbs[d].name); dlog('db ' + dbs[d].name + ' deleted'); }
   }
 
