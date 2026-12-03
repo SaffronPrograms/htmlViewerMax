@@ -20,6 +20,7 @@
   var FEATURED_PATH = 'featuredLinks';
   var UPDATES_PATH = 'siteUpdates';
   var OWNER_UID = String(CONFIG.ownerUid || '');
+  var ownerUidPromise = null;
   var USER_DATA_LIMIT = 20 * 1024 * 1024;
   var MAX_BACKUP_CHUNKS = 78;
   var MAX_BACKUP_CHUNK_CHARS = 262144;
@@ -146,6 +147,20 @@
     return cleanUsername(username);
   }
 
+  function resolveOwnerUid(ctx) {
+    if (OWNER_UID) return Promise.resolve(OWNER_UID);
+    if (!ownerUidPromise) {
+      ownerUidPromise = ctx.db.ref(ACCOUNT_NAMES_PATH + '/garfield').once('value').then(function (snapshot) {
+        OWNER_UID = String(snapshot.val() || '');
+        return OWNER_UID;
+      }).catch(function () {
+        ownerUidPromise = null;
+        return '';
+      });
+    }
+    return ownerUidPromise;
+  }
+
   function accountProfile(ctx, user) {
     if (!user || user.isAnonymous) {
       return Promise.resolve({
@@ -161,11 +176,13 @@
     }
     return Promise.all([
       ctx.db.ref(PROFILES_PATH + '/' + user.uid).once('value'),
-      ctx.db.ref(ROLES_PATH + '/' + user.uid).once('value')
+      ctx.db.ref(ROLES_PATH + '/' + user.uid).once('value'),
+      resolveOwnerUid(ctx)
     ]).then(function (snaps) {
       var data = snaps[0].val() || {};
       var roleData = snaps[1].val() || {};
-      var role = user.uid === OWNER_UID && OWNER_UID && user.emailVerified === true ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : 'user');
+      var ownerUid = String(snaps[2] || '');
+      var role = user.uid === ownerUid && ownerUid && user.emailVerified === true ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : 'user');
       return {
         uid: user.uid,
         username: cleanText(data.username, 20),
@@ -183,14 +200,16 @@
 
   function requireRole(ctx, allowModerator) {
     var user = authenticatedUser(ctx);
-    return ctx.db.ref(ROLES_PATH + '/' + user.uid).once('value').then(function (snapshot) {
-      var isOwnerUid = !!(OWNER_UID && user.uid === OWNER_UID);
-      if (isOwnerUid && user.emailVerified !== true) throw new Error('Verify the Garfield account email before using owner permissions.');
-      var role = isOwnerUid ? 'owner' : ((snapshot.val() || {}).role || 'user');
-      if (role !== 'owner' && !(allowModerator && role === 'moderator')) {
-        throw new Error('You do not have permission to do that.');
-      }
-      return { user: user, role: role };
+    return resolveOwnerUid(ctx).then(function (ownerUid) {
+      return ctx.db.ref(ROLES_PATH + '/' + user.uid).once('value').then(function (snapshot) {
+        var isOwnerUid = !!(ownerUid && user.uid === ownerUid);
+        if (isOwnerUid && user.emailVerified !== true) throw new Error('Verify the Garfield account email before using owner permissions.');
+        var role = isOwnerUid ? 'owner' : ((snapshot.val() || {}).role || 'user');
+        if (role !== 'owner' && !(allowModerator && role === 'moderator')) {
+          throw new Error('You do not have permission to do that.');
+        }
+        return { user: user, role: role };
+      });
     });
   }
 
@@ -466,7 +485,7 @@
         }
       });
       if (latest) {
-        byUser[userSnapshot.key] = { n: latest.name, e: '', g: latest.game, r: '' };
+        byUser[userSnapshot.key] = { uid: userSnapshot.key, n: latest.name, e: '', g: latest.game, r: '' };
       }
     });
     return Object.keys(byUser).map(function (uid) { return byUser[uid]; })
@@ -1032,6 +1051,45 @@
     });
   };
 
+  api.getPeople = function () {
+    return run(function (ctx) {
+      authenticatedUser(ctx);
+      return Promise.all([
+        ctx.db.ref(PROFILES_PATH).once('value'),
+        ctx.db.ref(PRESENCE_PATH).once('value'),
+        ctx.db.ref(ROLES_PATH).once('value'),
+        resolveOwnerUid(ctx)
+      ]).then(function (snaps) {
+        var profiles = snaps[0].val() || {};
+        var presence = readPresence(snaps[1]);
+        var roles = snaps[2].val() || {};
+        var onlineByUid = {};
+        presence.forEach(function (person) { onlineByUid[person.uid] = person; });
+        var people = Object.keys(profiles).map(function (uid) {
+          var profile = profiles[uid] || {};
+          var username = cleanText(profile.username, 20);
+          if (!username) return null;
+          var online = onlineByUid[uid];
+          var roleData = roles[uid] || {};
+          return {
+            username: username,
+            description: cleanText(profile.description, 160),
+            avatarB64: typeof profile.avatarB64 === 'string' ? profile.avatarB64 : '',
+            avatarMime: profile.avatarMime || '',
+            online: !!online,
+            game: online ? cleanText(online.g, 80) : '',
+            role: uid === OWNER_UID ? 'owner' : (roleData.role === 'moderator' ? 'moderator' : '')
+          };
+        }).filter(Boolean);
+        people.sort(function (a, b) {
+          if (a.online !== b.online) return a.online ? -1 : 1;
+          return a.username.toLowerCase().localeCompare(b.username.toLowerCase());
+        });
+        return { people: people };
+      });
+    });
+  };
+
   api.ping = function (game, name, knownUpdateSig) {
     return run(function (ctx) {
       return updatePresence(ctx, game, name).then(function () {
@@ -1041,9 +1099,16 @@
         ]);
       }).then(function (results) {
         var result = results[1] || {};
-        result.online = readPresence(results[0]);
-        result.role = 'user';
-        return result;
+        var online = readPresence(results[0]);
+        return Promise.all(online.map(function (person) {
+          return ctx.db.ref(PROFILES_PATH + '/' + person.uid + '/username').once('value').then(function (profileName) {
+            return { n: cleanText(profileName.val(), 20) || 'Member', e: '', g: person.g, r: '' };
+          });
+        })).then(function (people) {
+          result.online = people.sort(function (a, b) { return a.n.toLowerCase().localeCompare(b.n.toLowerCase()); });
+          result.role = 'user';
+          return result;
+        });
       });
     });
   };
