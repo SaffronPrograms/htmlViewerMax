@@ -35,7 +35,7 @@
       }
     },
     "chatMessages": {
-      ".read": "auth != null && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))",
+      ".read": "auth != null && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now)) && query.orderByChild === 'id' && ((query.limitToLast != null && query.limitToLast <= 60) || (query.limitToFirst != null && query.limitToFirst <= 60))",
       ".indexOn": ["id"],
       "$messageId": {
         ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))) || (data.exists() && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')))",
@@ -88,6 +88,7 @@
     "bans": {
       ".read": "auth != null && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
       "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
         ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' || (root.child('roles').child(auth.uid).child('role').val() === 'moderator' && root.child('roles').child($uid).child('role').val() !== 'moderator' && $uid !== '__GARFIELD_UID__'))",
         ".validate": "newData.hasChildren(['username', 'until', 'by'])",
         "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
