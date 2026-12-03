@@ -373,6 +373,13 @@
   .msg .acts { margin-top: 6px; }
   .badge { margin-left: 6px; padding: 0 6px; font-size: 10px; font-weight: 400; border: 1px solid var(--accent); color: var(--accent); border-radius: var(--r); }
   .acct { margin-top: 18px; text-align: center; color: var(--dim); font-size: 12px; word-break: break-all; }
+  .storage-meter { height: 12px; margin: 10px 0; border: 1px solid var(--line); background: var(--panel); overflow: hidden; border-radius: var(--r); }
+  .storage-meter > div { height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
+  .profile-editor { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  #profilePreview { width: 64px; height: 64px; object-fit: cover; border-radius: 50%; border: 1px solid var(--line); }
+  .setting-check { display: flex; align-items: flex-start; gap: 9px; }
+  .setting-check input { width: auto; margin-top: 5px; flex: none; }
+
   .person { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px dashed var(--line); }
   .person:first-child { border-top: 0; padding-top: 0; }
   .person .btn { flex: none; width: auto; margin: 0; padding: 3px 12px; font-size: 12px; }
@@ -500,7 +507,8 @@
     <div id="banNote" class="group" hidden><h3>You are banned from chat</h3><div id="banNoteText"></div></div>
     <div id="chatJoin" class="group">
       <h3>Join chat</h3>
-      <div class="hint">No account is needed. Just choose a display name.</div>
+      <div class="hint">Sign in through Data Management first, then choose your chat display name.</div>
+      <button class="btn" type="button" data-go="data">Open Data Management</button>
       <input type="text" id="chatName" maxlength="20" autocomplete="nickname" placeholder="Choose a chat name">
       <button class="btn" id="joinBtn" type="button">Join chat</button>
       <div class="hint" id="joinMsg"></div>
@@ -534,6 +542,35 @@
   <section class="view" id="v-data" hidden>
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>Data Management</h2></div>
     <div class="group">
+      <h3>Account</h3>
+      <div id="accountSignedOut">
+        <div class="hint">Create an account or sign in with your username and password. Your account lets you keep a cloud copy of this browser's saved game data.</div>
+        <input type="text" id="accountUsername" maxlength="20" autocomplete="username" placeholder="Username (3–20 letters, numbers or _)">
+        <input type="password" id="accountPassword" maxlength="128" autocomplete="current-password" placeholder="Password (at least 8 characters)" style="margin-top:8px;">
+        <div class="sendrow">
+          <button class="btn" id="accountCreateBtn" type="button">Create account</button>
+          <button class="btn" id="accountSignInBtn" type="button">Sign in</button>
+        </div>
+        <div class="hint" id="accountMessage"></div>
+      </div>
+      <div id="accountSignedIn" hidden>
+        <div>Signed in as <b id="accountName"></b> <span id="accountRole" class="badge">user</span></div>
+        <div class="hint" id="accountUid"></div>
+        <button class="btn" id="accountSignOutBtn" type="button">Sign out</button>
+      </div>
+    </div>
+    <div class="group" id="cloudStorageGroup">
+      <h3>Server storage</h3>
+      <div class="hint">Private to your account. Includes this browser's LocalStorage and IndexedDB, plus your profile picture.</div>
+      <div id="storageText">Sign in to see your server storage.</div>
+      <div class="storage-meter"><div id="storageFill"></div></div>
+      <div class="sendrow">
+        <button class="btn" id="cloudSaveBtn" type="button" disabled>Save browser data to account</button>
+        <button class="btn" id="cloudRestoreBtn" type="button" disabled>Restore from account</button>
+      </div>
+      <div class="hint" id="cloudStatus"></div>
+    </div>
+    <div class="group">
       <h3>Backup file</h3>
       <div class="hint" style="margin: 0 0 4px;">Export and Import save and restore the localStorage and IndexedDB data for every page opened from this viewer. Clear erases that data from this device. Menu settings (theme) are left alone.</div>
       <button class="btn" id="exportBtn" type="button">Export</button>
@@ -556,14 +593,14 @@
     <div class="group" id="modGroup">
       <h3>Moderators</h3>
       <div id="modList"></div>
-      <input type="text" id="modEmail" spellcheck="false" autocomplete="off" placeholder="Email address" style="margin-top: 10px;">
+      <input type="text" id="modEmail" spellcheck="false" autocomplete="off" placeholder="Username" style="margin-top: 10px;">
       <button class="btn" id="modAdd" type="button">Make moderator</button>
       <div class="hint">Moderators can edit and delete chat messages and manage featured links and folders. Only owners can change who is a moderator.</div>
     </div>
     <div class="group">
       <h3>Chat bans</h3>
       <div id="banList"></div>
-      <input type="text" id="banEmail" spellcheck="false" autocomplete="off" placeholder="Email address" style="margin-top: 10px;">
+      <input type="text" id="banEmail" spellcheck="false" autocomplete="off" placeholder="Username" style="margin-top: 10px;">
       <select id="banLen" aria-label="Ban length">
         <option value="10">10 minutes</option>
         <option value="60" selected>1 hour</option>
@@ -578,6 +615,23 @@
 
   <section class="view" id="v-settings" hidden>
     <div class="vhead"><button class="btn" type="button" data-go="home">Back</button><h2>Settings</h2></div>
+    <div class="group">
+      <h3>Profile</h3>
+      <div class="profile-editor">
+        <img id="profilePreview" alt="Profile picture" hidden>
+        <input type="file" id="profileImageInput" accept="image/png,image/jpeg,image/webp" hidden>
+        <button class="btn" id="profileImageBtn" type="button">Choose profile picture</button>
+        <button class="btn" id="profileImageClearBtn" type="button">Remove picture</button>
+      </div>
+      <textarea id="profileDescription" maxlength="160" rows="3" placeholder="A short profile description (160 characters max)"></textarea>
+      <button class="btn" id="profileSaveBtn" type="button">Save profile</button>
+      <div class="hint" id="profileMessage"></div>
+    </div>
+    <div class="group">
+      <h3>Notifications</h3>
+      <label class="setting-check"><input type="checkbox" id="chatNotifyToggle"> Show a small notification in opened games when someone sends a chat message</label>
+      <div class="hint">Notifications appear in game tabs opened by this HTML Viewer. They do not interrupt gameplay.</div>
+    </div>
     <div class="group">
       <h3>Theme</h3>
       <div id="themes"></div>
