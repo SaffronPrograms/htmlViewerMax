@@ -2064,7 +2064,7 @@
         $('ghUrl').value = it.url;
         if (folder) viewFolder(it.url, it.name); else openGithub(it.url, it.name);
       }));
-      if (featured && isStaff()) {
+      if (featured && isStaff() && it.remote) {
         acts.appendChild(makeButton('Edit', function () {
           featEdit = it.id;
           $('featName').value = it.name; $('featUrl').value = it.url;
@@ -3670,7 +3670,7 @@
       var when = document.createElement('div'); when.className = 'when'; when.textContent = fmtDay(u.t);
       var txt = document.createElement('div'); txt.className = 'txt'; txt.textContent = u.text;
       row.appendChild(when); row.appendChild(txt);
-      if (isStaff()) {
+      if (isStaff() && !u.builtin) {
         var acts = document.createElement('div'); acts.className = 'acts';
         var armed = false, timer;
         var del = makeButton('Delete', function () {
