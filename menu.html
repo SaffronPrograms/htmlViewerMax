@@ -723,7 +723,7 @@
   }
 
   /* ---------- account and role ---------- */
-  var me = { email: '', name: '', photoURL: '', role: 'user', signedIn: false, loaded: false };
+  var me = { uid: '', username: '', name: '', description: '', avatarB64: '', notifyChat: false, role: 'guest', signedIn: false, loaded: false };
   function isStaff() { return me.role === 'owner' || me.role === 'moderator'; }
   function applyRole() {
     $('staffBtn').hidden = !isStaff();
@@ -732,8 +732,8 @@
     $('featAdmin').hidden = !isStaff();
     syncImgBtn();
     $('acct').textContent = me.signedIn
-      ? 'Anonymous chat session'
-      : 'Chat session is connecting.';
+      ? 'Signed in as ' + me.username + (isStaff() ? ' (' + me.role + ')' : '')
+      : 'Not signed in — create an account in Data Management.';
     if (!isStaff()) featReset();
     renderLists();
     renderMsgs();
@@ -743,16 +743,28 @@
   function refreshMe() {
     return call('getMe').then(function (m) {
       me = {
-        email: m.email || '',
-        name: m.name || '',
-        photoURL: m.photoURL || '',
-        role: m.role || 'user',
+        uid: m.uid || '',
+        username: m.username || '',
+        name: m.username || '',
+        description: m.description || '',
+        avatarB64: m.avatarB64 || '',
+        avatarMime: m.avatarMime || '',
+        chatName: m.chatName || m.username || '',
+        notifyChat: !!m.notifyChat,
+        role: m.role || 'guest',
         signedIn: !!m.signedIn,
         loaded: true
       };
       applyRole();
+      syncAccountPanels();
+      syncProfileEditor();
+      startChatNotificationListener();
       if (view === 'chat') chatEnter();
-    }).catch(function () { /* the sidebar may be closed; staff tools stay hidden */ });
+      if (view === 'data' && me.signedIn) refreshStorageUsage();
+    }).catch(function (err) {
+      console.warn('Account status could not be loaded:', err);
+      syncAccountPanels();
+    });
   }
 
   /* ---------- views ---------- */
@@ -764,7 +776,7 @@
     if (name === 'chat') chatEnter();
     if (name === 'staff') loadStaff();
     if (name === 'home' || name === 'html') refreshMe();
-    if (name === 'data') { $('dataLog').textContent = ''; cancelImport(); disarmClear(); }
+    if (name === 'data') { $('dataLog').textContent = ''; cancelImport(); disarmClear(); syncAccountPanels(); refreshStorageUsage(); }
     window.scrollTo(0, 0);
     setStatus('ready');
   }
@@ -2308,7 +2320,9 @@
   }
 
   function joinNote() {
-    return 'Everyone shares one chat room. Choose a display name to join.';
+    return me.signedIn
+      ? 'Choose a display name to join chat.'
+      : 'Create an account or sign in in Data Management before joining chat.';
   }
   function showJoinNote(text, isError) {
     $('joinMsg').textContent = text;
@@ -2318,7 +2332,7 @@
   var claimedChatName = '';
   var restoringChatName = null;
   function chatEnter() {
-    var savedName = me.signedIn ? cleanName(store.get('hvm:chat-name') || '') : '';
+    var savedName = me.signedIn ? cleanName(store.get('hvm:chat-name') || me.chatName || me.username) : '';
     if (savedName && claimedChatName.toLowerCase() !== savedName.toLowerCase()) {
       chat.user = '';
       $('chatJoin').hidden = false;
@@ -2357,12 +2371,18 @@
       pollChat();
     } else {
       clearTimeout(chat.timer);
-      $('chatName').value = store.get('hvm:chat-name') || '';
+      $('chatName').value = store.get('hvm:chat-name') || (me.signedIn ? (me.chatName || me.username) : '');
+      $('chatName').disabled = !me.signedIn;
+      $('joinBtn').disabled = !me.signedIn;
       showJoinNote(joinNote(), false);
     }
   }
   function join() {
     var button = $('joinBtn');
+    if (!me.signedIn) {
+      showJoinNote('Sign in through Data Management first.', true);
+      return;
+    }
     var name = cleanName($('chatName').value);
     if (!name) {
       showJoinNote('Enter a chat name first.', true);
@@ -2371,7 +2391,7 @@
     }
     button.disabled = true;
     showJoinNote('Checking name availability...', false);
-    var previousName = cleanName(store.get('hvm:chat-name') || '');
+    var previousName = cleanName(store.get('hvm:chat-name') || me.chatName || me.username);
     call('claimChatName', name, previousName).then(function () {
       try {
         localStorage.setItem('hvm:chat-name', name);
