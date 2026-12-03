@@ -152,6 +152,7 @@
     if (!ownerUidPromise) {
       ownerUidPromise = ctx.db.ref(ACCOUNT_NAMES_PATH + '/garfield').once('value').then(function (snapshot) {
         OWNER_UID = String(snapshot.val() || '');
+        if (!OWNER_UID) ownerUidPromise = null;
         return OWNER_UID;
       }).catch(function () {
         ownerUidPromise = null;
