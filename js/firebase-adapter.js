@@ -522,14 +522,21 @@
     return ctx.db.ref(BANS_PATH + '/' + user.uid).once('value').then(function (banSnapshot) {
       var ban = banSnapshot.val();
       if (ban && (!ban.until || Number(ban.until) > Date.now())) throw new Error('You are banned from chat.');
-      return ctx.db.ref(CHAT_PATH).orderByChild('id').limitToLast(CHAT_MAX).once('value');
-    }).then(function (snapshot) {
+      return Promise.all([
+        ctx.db.ref(CHAT_PATH).orderByChild('id').limitToLast(CHAT_MAX).once('value'),
+        accountProfile(ctx, user),
+        resolveOwnerUid(ctx)
+      ]);
+    }).then(function (results) {
+      var snapshot = results[0];
+      var currentProfile = results[1] || {};
+      var ownerUid = String(results[2] || '');
       var messages = readMessages(snapshot);
       var sig = messageSignature(messages);
       var more = messages.length >= 20;
       var result = signature && signature === sig
-        ? { role: 'user', sig: sig, more: more, same: true, warn: '' }
-        : { role: 'user', sig: sig, more: more, msgs: messages, warn: '' };
+        ? { role: currentProfile.role || 'user', sig: sig, more: more, same: true, warn: '' }
+        : { role: currentProfile.role || 'user', sig: sig, more: more, msgs: messages, warn: '' };
       var ids = Array.from(new Set(messages.map(function (m) { return m.uid; }).filter(Boolean)));
       return Promise.all(ids.map(function (uid) {
         return Promise.all([
@@ -542,7 +549,7 @@
           result.profiles[uid] = profile;
           messages.forEach(function (message) {
             if (message.uid === uid) {
-              message.r = uid === OWNER_UID && OWNER_UID ? 'owner' :
+              message.r = uid === ownerUid && ownerUid ? 'owner' :
                 (roleData.role === 'moderator' ? 'moderator' : '');
             }
           });
@@ -1049,13 +1056,18 @@
       }).then(function (results) {
         var result = results[1] || {};
         var online = readPresence(results[0]);
-        return Promise.all(online.map(function (person) {
-          return ctx.db.ref(PROFILES_PATH + '/' + person.uid + '/username').once('value').then(function (profileName) {
-            return { n: cleanText(profileName.val(), 20) || 'Member', e: '', g: person.g, r: '' };
-          });
-        })).then(function (people) {
+        return Promise.all([
+          Promise.all(online.map(function (person) {
+            return ctx.db.ref(PROFILES_PATH + '/' + person.uid + '/username').once('value').then(function (profileName) {
+              return { n: cleanText(profileName.val(), 20) || 'Member', e: '', g: person.g, r: '' };
+            });
+          })),
+          accountProfile(ctx, ctx.auth.currentUser)
+        ]).then(function (items) {
+          var people = items[0] || [];
+          var currentProfile = items[1] || {};
           result.online = people.sort(function (a, b) { return a.n.toLowerCase().localeCompare(b.n.toLowerCase()); });
-          result.role = 'user';
+          result.role = currentProfile.role || 'user';
           return result;
         });
       });
