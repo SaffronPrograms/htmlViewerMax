@@ -4,7 +4,7 @@ GitHub Pages edition of HTML Viewer.
 
 ## Chat backend: Firebase
 
-The viewer requires a player account using **Firebase Authentication (Email/Password)** and **Firebase Realtime Database**. Players register and sign in using a username and password; no Google sign-in or real email address is required for regular accounts. Chat automatically uses the signed-in account and does not display sender names. Data Management stays accessible while signed out so players can create an account or log in.
+The viewer requires a player account using **Firebase Authentication (Email/Password)** and **Firebase Realtime Database**. Players register and sign in using a username and password; no Google sign-in or real email address is required for regular accounts. Chat automatically uses the signed-in account and displays each sender's registered account username from their public profile. Data Management stays accessible while signed out so players can create an account or log in.
 
 ### One-time Firebase setup
 
@@ -19,8 +19,8 @@ After enabling Email/Password sign-in and publishing the rules, reload the GitHu
 ### Data and security notes
 
 - Firebase web-app config values are public by design; Realtime Database Security Rules protect the data. Never put service-account keys or Admin SDK credentials in this repository.
-- The database rules require Firebase authentication, limit chat reads to the latest 60 messages per query, and restrict chat editing, deletion, bans, and moderator assignment to authorized staff. Chat does not display sender usernames or aliases; account identity is used internally for moderation.
-- Presence is stored separately for each browser-tab connection. Signed-in users can read the online list, but each account can only write its own presence records. The People page lists registered account names, public profile details, and online status. Firebase removes a connection record on disconnect.
+- The database rules require Firebase authentication, limit chat reads to the latest 60 messages per query, and restrict chat editing, deletion, bans, and moderator assignment to authorized staff. Chat displays the registered account username and profile for each sender; there is no separate chat alias. Account identity is also used internally for moderation.
+- Presence is stored separately for each browser-tab connection. Signed-in users can read the online list, but each account can only write its own presence records. The People page lists registered account names, public profile details, and online status. Select a person in People, the Online panel, or a chat message to open their profile; players can edit their own profile in Settings. Firebase removes a connection record on disconnect.
 - Chat pictures are compressed in the browser, limited to approximately 300 KB, and stored as Base64 in Realtime Database. They do not use Firebase Storage.
 - Chat joins automatically as the signed-in account; no separate chat name or local chat-name setting is used. Firebase Authentication stores the signed-in account session for that browser. Signing out returns the viewer to Data Management.
 - Existing history in the old Apps Script spreadsheet is **not automatically copied**. The Firebase chat history remains in the Realtime Database.
