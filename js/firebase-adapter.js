@@ -7,6 +7,7 @@
   'use strict';
 
   var CONFIG = window.HV_FIREBASE_CONFIG || {};
+  var SITE_CONFIG = window.HV_CONFIG || {};
   var CHAT_PATH = 'chatMessages';
   var IMAGE_PATH = 'chatImages';
   var PRESENCE_PATH = 'presence';
@@ -190,12 +191,16 @@
 
   function ensureAccountName(ctx, uid, username) {
     var ref = ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username));
-    return ref.transaction(function (current) {
-      if (current && current !== uid) return;
-      return uid;
-    }, undefined, false).then(function (result) {
-      if (!result.committed) throw new Error('That username is already registered.');
-      return ref.once('value');
+    return ref.once('value').then(function (snapshot) {
+      var existing = snapshot.val();
+      if (existing === uid) return;
+      if (existing) throw new Error('That username is already registered.');
+      return ref.transaction(function (current) {
+        if (current && current !== uid) return;
+        return uid;
+      }, undefined, false).then(function (result) {
+        if (!result.committed) throw new Error('That username is already registered.');
+      });
     });
   }
 
@@ -227,10 +232,9 @@
       }).then(function () {
         return accountProfile(ctx, user);
       }).catch(function (err) {
-        if (user && user.isAnonymous === false) {
-          return user.delete().catch(function () {}).then(function () { throw err; });
-        }
-        throw err;
+        return ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username)).remove().catch(function () {}).then(function () {
+          if (user && user.isAnonymous === false) return user.delete().catch(function () {});
+        }).then(function () { throw err; });
       });
     });
   }
@@ -846,7 +850,7 @@
           /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[^/]+\/.+$/i.test(url);
         if (!name) throw new Error('Give the featured entry a name first.');
         if (!valid) throw new Error('Use a public GitHub file or folder link over HTTPS.');
-        var staticLinks = Array.isArray(CFG.featured) ? CFG.featured : [];
+        var staticLinks = Array.isArray(SITE_CONFIG.featured) ? SITE_CONFIG.featured : [];
         if (staticLinks.some(function (item) { return String(item.name).toLowerCase() === name.toLowerCase(); })) {
           throw new Error('That name is reserved by a built-in featured link.');
         }
