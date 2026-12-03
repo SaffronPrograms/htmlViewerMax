@@ -157,6 +157,7 @@
         description: cleanText(data.description, 160),
         avatarB64: typeof data.avatarB64 === 'string' ? data.avatarB64 : '',
         avatarMime: data.avatarMime || '',
+        chatName: cleanText(data.chatName || data.username, 20),
         notifyChat: data.notifyChat === true,
         role: role,
         signedIn: true
@@ -217,6 +218,7 @@
           avatarB64: '',
           avatarMime: '',
           notifyChat: false,
+          chatName: username,
           createdAt: firebase.database.ServerValue.TIMESTAMP
         });
       }).then(function () {
@@ -442,11 +444,16 @@
       return Promise.reject(new Error('Pictures must be sent using the picture button.'));
     }
 
-    return ctx.db.ref(CHAT_NAMES_PATH + '/' + nameKey(username)).once('value').then(function (snapshot) {
-      var claim = snapshot.val();
+    return Promise.all([
+      ctx.db.ref(CHAT_NAMES_PATH + '/' + nameKey(username)).once('value'),
+      ctx.db.ref(BANS_PATH + '/' + user.uid).once('value')
+    ]).then(function (snaps) {
+      var claim = snaps[0].val();
+      var ban = snaps[1].val();
       if (!claim || claim.uid !== user.uid || claim.name !== username) {
-        throw new Error('Your chat name is not reserved to this session. Rejoin chat before posting.');
+        throw new Error('Your chat name is not reserved to this account. Rejoin chat before posting.');
       }
+      if (ban && (!ban.until || Number(ban.until) > Date.now())) throw new Error('You are banned from chat.');
       return serverTime(ctx.db);
     }).then(function (id) {
       return ctx.db.ref(CHAT_PATH).push().set({
@@ -462,13 +469,25 @@
   }
 
   function getLatestChat(ctx, signature) {
-    authenticatedUser(ctx);
-    return ctx.db.ref(CHAT_PATH).orderByChild('id').limitToLast(CHAT_MAX).once('value').then(function (snapshot) {
+    var user = authenticatedUser(ctx);
+    return ctx.db.ref(BANS_PATH + '/' + user.uid).once('value').then(function (banSnapshot) {
+      var ban = banSnapshot.val();
+      if (ban && (!ban.until || Number(ban.until) > Date.now())) throw new Error('You are banned from chat.');
+      return ctx.db.ref(CHAT_PATH).orderByChild('id').limitToLast(CHAT_MAX).once('value');
+    }).then(function (snapshot) {
       var messages = readMessages(snapshot);
       var sig = messageSignature(messages);
       var more = messages.length >= 20;
-      if (signature && signature === sig) return { role: 'user', sig: sig, more: more, same: true, warn: '' };
-      return { role: 'user', sig: sig, more: more, msgs: messages, warn: '' };
+      var result = signature && signature === sig
+        ? { role: 'user', sig: sig, more: more, same: true, warn: '' }
+        : { role: 'user', sig: sig, more: more, msgs: messages, warn: '' };
+      var ids = Array.from(new Set(messages.map(function (m) { return m.uid; }).filter(Boolean)));
+      return Promise.all(ids.map(function (uid) {
+        return ctx.db.ref(PROFILES_PATH + '/' + uid).once('value').then(function (profileSnap) {
+          result.profiles = result.profiles || {};
+          result.profiles[uid] = profileSnap.val() || {};
+        });
+      })).then(function () { return result; });
     });
   }
 
@@ -644,7 +663,129 @@
   };
 
   api.claimChatName = function (name, previousName) {
-    return run(function (ctx) { return claimName(ctx, name, previousName || ''); });
+    return run(function (ctx) {
+      var user = authenticatedUser(ctx);
+      return claimName(ctx, name, previousName || '').then(function (result) {
+        return ctx.db.ref(PROFILES_PATH + '/' + user.uid).update({ chatName: cleanText(name, 20) })
+          .then(function () { return result; });
+      });
+    });
+  };
+
+  api.getStaff = function () {
+    return run(function (ctx) {
+      return requireRole(ctx, false).then(function () {
+        return Promise.all([
+          ctx.db.ref(ROLES_PATH).once('value'),
+          OWNER_UID ? ctx.db.ref(PROFILES_PATH + '/' + OWNER_UID).once('value') : Promise.resolve(null)
+        ]);
+      }).then(function (snaps) {
+        var roles = snaps[0].val() || {};
+        var ownerProfile = snaps[1] && snaps[1].val() || {};
+        var moderators = Object.keys(roles).filter(function (uid) {
+          return roles[uid] && roles[uid].role === 'moderator';
+        }).map(function (uid) { return cleanText(roles[uid].username, 20) || uid; });
+        return { owners: [cleanText(ownerProfile.username, 20) || 'Garfield'], moderators: moderators };
+      });
+    });
+  };
+
+  api.setModerator = function (username, enabled) {
+    return run(function (ctx) {
+      return requireRole(ctx, false).then(function () {
+        return lookupAccount(ctx, username);
+      }).then(function (account) {
+        if (account.uid === OWNER_UID) throw new Error('The owner cannot be changed into a moderator.');
+        var ref = ctx.db.ref(ROLES_PATH + '/' + account.uid);
+        return (enabled
+          ? ref.set({ role: 'moderator', username: account.username })
+          : ref.remove()
+        ).then(function () { return api.getStaff(); });
+      });
+    });
+  };
+
+  api.getBans = function () {
+    return run(function (ctx) {
+      return requireRole(ctx, true).then(function () {
+        return Promise.all([
+          ctx.db.ref(BANS_PATH).once('value'),
+          ctx.db.ref(ROLES_PATH).once('value')
+        ]);
+      }).then(function (snaps) {
+        var bans = snaps[0].val() || {}, roles = snaps[1].val() || {};
+        return Object.keys(bans).map(function (uid) {
+          var ban = bans[uid] || {};
+          return {
+            uid: uid,
+            e: cleanText(ban.username, 20) || uid,
+            until: Number(ban.until) || 0,
+            by: cleanText(ban.by, 20),
+            role: uid === OWNER_UID ? 'owner' : ((roles[uid] || {}).role || 'user')
+          };
+        }).filter(function (ban) { return !ban.until || ban.until > Date.now(); });
+      });
+    });
+  };
+
+  api.banUser = function (username, minutes) {
+    return run(function (ctx) {
+      minutes = Number(minutes);
+      if (!isFinite(minutes) || minutes < 0) throw new Error('Choose a valid ban duration.');
+      return requireRole(ctx, true).then(function (actor) {
+        return lookupAccount(ctx, username).then(function (target) {
+          return ctx.db.ref(ROLES_PATH + '/' + target.uid).once('value').then(function (roleSnap) {
+            var targetRole = target.uid === OWNER_UID ? 'owner' : ((roleSnap.val() || {}).role || 'user');
+            if (targetRole === 'owner') throw new Error('The owner cannot be banned.');
+            if (actor.role === 'moderator' && targetRole === 'moderator') throw new Error('Moderators cannot ban other moderators.');
+            var until = minutes === 0 ? 0 : Date.now() + minutes * 60000;
+            return ctx.db.ref(BANS_PATH + '/' + target.uid).set({
+              username: target.username,
+              until: until,
+              by: actor.user.uid
+            }).then(function () { return api.getBans(); });
+          });
+        });
+      });
+    });
+  };
+
+  api.unbanUser = function (username) {
+    return run(function (ctx) {
+      return requireRole(ctx, true).then(function () {
+        return lookupAccount(ctx, username);
+      }).then(function (target) {
+        return ctx.db.ref(BANS_PATH + '/' + target.uid).remove().then(function () { return api.getBans(); });
+      });
+    });
+  };
+
+  api.editChatMessage = function (id, message) {
+    return run(function (ctx) {
+      return requireRole(ctx, true).then(function () {
+        message = cleanText(message, 300);
+        if (!message) throw new Error('A message cannot be empty.');
+        return ctx.db.ref(CHAT_PATH).orderByChild('id').equalTo(Number(id)).once('value');
+      }).then(function (snapshot) {
+        var target = null;
+        snapshot.forEach(function (child) { target = child.ref; });
+        if (!target) throw new Error('That chat message no longer exists.');
+        return target.update({ m: message, ed: 1 }).then(function () { return getLatestChat(ctx, ''); });
+      });
+    });
+  };
+
+  api.deleteChatMessage = function (id) {
+    return run(function (ctx) {
+      return requireRole(ctx, true).then(function () {
+        return ctx.db.ref(CHAT_PATH).orderByChild('id').equalTo(Number(id)).once('value');
+      }).then(function (snapshot) {
+        var tasks = [];
+        snapshot.forEach(function (child) { tasks.push(child.ref.remove()); });
+        if (!tasks.length) throw new Error('That chat message no longer exists.');
+        return Promise.all(tasks).then(function () { return getLatestChat(ctx, ''); });
+      });
+    });
   };
 
   var localPing = api.ping;
