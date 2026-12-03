@@ -14,14 +14,27 @@
       "$uid": {
         ".write": "auth != null && auth.uid === $uid && newData.exists()",
         ".validate": "newData.hasChildren(['username', 'description', 'avatarB64', 'avatarMime', 'notifyChat'])",
-        "username": { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_]{3,20}$/)" },
-        "description": { ".validate": "newData.isString() && newData.val().length <= 160" },
-        "avatarB64": { ".validate": "newData.isString() && newData.val().length <= 200000 && newData.val().length + (root.child('userData').child($uid).child('manifest').child('encodedBytes').val() === null ? 0 : root.child('userData').child($uid).child('manifest').child('encodedBytes').val()) <= 20971520" },
-        "avatarMime": { ".validate": "newData.isString() && (newData.val() === '' || newData.val() === 'image/jpeg')" },
-        "chatName": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
-        "notifyChat": { ".validate": "newData.isBoolean()" },
-        "createdAt": { ".validate": "newData.isNumber()" },
-        "$other": { ".validate": false }
+        "username": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_]{3,20}$/)"
+        },
+        "description": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "avatarB64": {
+          ".validate": "newData.isString() && newData.val().length <= 200000 && newData.val().length + (root.child('userData').child($uid).child('manifest').child('encodedBytes').val() === null ? 0 : root.child('userData').child($uid).child('manifest').child('encodedBytes').val()) <= 20971520"
+        },
+        "avatarMime": {
+          ".validate": "newData.isString() && (newData.val() === '' || newData.val() === 'image/jpeg')"
+        },
+        "notifyChat": {
+          ".validate": "newData.isBoolean()"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "roles": {
@@ -29,25 +42,49 @@
       "$uid": {
         ".write": "auth != null && (root.child('accountNames').child('garfield').val() === auth.uid && auth.token.email_verified === true)",
         ".validate": "newData.hasChildren(['role', 'username'])",
-        "role": { ".validate": "newData.val() === 'moderator'" },
-        "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
-        "$other": { ".validate": false }
+        "role": {
+          ".validate": "newData.val() === 'moderator'"
+        },
+        "username": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "chatMessages": {
       ".read": "auth != null && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now)) && query.orderByChild === 'id' && ((query.limitToLast != null && query.limitToLast <= 60) || (query.limitToFirst != null && query.limitToFirst <= 60))",
-      ".indexOn": ["id"],
+      ".indexOn": [
+        "id"
+      ],
       "$messageId": {
         ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))) || (data.exists() && ((root.child('accountNames').child('garfield').val() === auth.uid && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')))",
         ".validate": "newData.hasChildren(['id', 'uid', 'u', 'e', 'm'])",
-        "id": { ".validate": "newData.isNumber() && ((data.exists() && newData.val() === data.val()) || (newData.val() >= now - 300000 && newData.val() <= now + 30000))" },
-        "uid": { ".validate": "newData.isString() && (newData.val() === auth.uid || (data.exists() && newData.val() === data.val()))" },
-        "u": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20 && ((data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('profiles').child(auth.uid).child('username').val()))" },
-        "e": { ".validate": "newData.isString() && newData.val().length === 0" },
-        "m": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300" },
-        "ed": { ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 1)" },
-        "r": { ".validate": "newData.isString() && newData.val().length === 0" },
-        "$other": { ".validate": false }
+        "id": {
+          ".validate": "newData.isNumber() && ((data.exists() && newData.val() === data.val()) || (newData.val() >= now - 300000 && newData.val() <= now + 30000))"
+        },
+        "uid": {
+          ".validate": "newData.isString() && (newData.val() === auth.uid || (data.exists() && newData.val() === data.val()))"
+        },
+        "u": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20 && ((data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('profiles').child(auth.uid).child('username').val()))"
+        },
+        "e": {
+          ".validate": "newData.isString() && newData.val().length === 0"
+        },
+        "m": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300"
+        },
+        "ed": {
+          ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 1)"
+        },
+        "r": {
+          ".validate": "newData.isString() && newData.val().length === 0"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "chatImages": {
@@ -55,10 +92,18 @@
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))) || (data.exists() && data.child('uid').val() === auth.uid && !newData.exists()))",
         ".validate": "newData.hasChildren(['uid', 'mime', 'b64'])",
-        "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
-        "mime": { ".validate": "newData.val() === 'image/png' || newData.val() === 'image/jpeg' || newData.val() === 'image/gif'" },
-        "b64": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 410000" },
-        "$other": { ".validate": false }
+        "uid": {
+          ".validate": "newData.isString() && newData.val() === auth.uid"
+        },
+        "mime": {
+          ".validate": "newData.val() === 'image/png' || newData.val() === 'image/jpeg' || newData.val() === 'image/gif'"
+        },
+        "b64": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 410000"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "presence": {
@@ -67,22 +112,22 @@
         ".write": "auth != null && auth.uid === $uid",
         "$connectionId": {
           ".validate": "newData.hasChildren(['name', 'nameKey', 'game', 'lastChanged']) && newData.child('name').val() === root.child('profiles').child($uid).child('username').val() && newData.child('nameKey').val() === newData.child('name').val()",
-          "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
-          "nameKey": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200" },
-          "game": { ".validate": "newData.isString() && newData.val().length <= 80" },
-          "lastChanged": { ".validate": "newData.isNumber()" },
-          "$other": { ".validate": false }
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+          },
+          "nameKey": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+          },
+          "game": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "lastChanged": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
-      }
-    },
-    "chatNames": {
-      "$nameKey": {
-        ".read": "auth != null",
-        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && data.child('uid').val() === auth.uid && (!newData.exists() || newData.child('uid').val() === auth.uid)))",
-        ".validate": "newData.hasChildren(['uid', 'name'])",
-        "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
-        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
-        "$other": { ".validate": false }
       }
     },
     "bans": {
@@ -91,10 +136,18 @@
         ".read": "auth != null && (auth.uid === $uid || (root.child('accountNames').child('garfield').val() === auth.uid && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
         ".write": "auth != null && ((root.child('accountNames').child('garfield').val() === auth.uid && auth.token.email_verified === true) || (root.child('roles').child(auth.uid).child('role').val() === 'moderator' && root.child('roles').child($uid).child('role').val() !== 'moderator' && $uid !== root.child('accountNames').child('garfield').val()))",
         ".validate": "newData.hasChildren(['username', 'until', 'by'])",
-        "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
-        "until": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-        "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
-        "$other": { ".validate": false }
+        "username": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+        },
+        "until": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "by": {
+          ".validate": "newData.isString() && newData.val() === auth.uid"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "featuredLinks": {
@@ -102,10 +155,18 @@
       "$linkId": {
         ".write": "auth != null && ((root.child('accountNames').child('garfield').val() === auth.uid && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
         ".validate": "newData.hasChildren(['id', 'name', 'url'])",
-        "id": { ".validate": "newData.isString() && newData.val() === $linkId" },
-        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
-        "url": { ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val().matches(/^https:\\/\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/(blob|raw)\\/[^/]+\\/.+$/) || newData.val().matches(/^https:\\/\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/tree\\/[^/]+(\\/.*)?$/) || newData.val().matches(/^https:\\/\\/\\/raw\\.githubusercontent\\.com\\/[^/]+\\/[^/]+\\/[^/]+\\/.+$/))" },
-        "$other": { ".validate": false }
+        "id": {
+          ".validate": "newData.isString() && newData.val() === $linkId"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
+        },
+        "url": {
+          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val().matches(/^https:\\/\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/(blob|raw)\\/[^/]+\\/.+$/) || newData.val().matches(/^https:\\/\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/tree\\/[^/]+(\\/.*)?$/) || newData.val().matches(/^https:\\/\\/\\/raw\\.githubusercontent\\.com\\/[^/]+\\/[^/]+\\/[^/]+\\/.+$/))"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "siteUpdates": {
@@ -113,10 +174,18 @@
       "$updateId": {
         ".write": "auth != null && ((root.child('accountNames').child('garfield').val() === auth.uid && auth.token.email_verified === true) || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
         ".validate": "newData.hasChildren(['id', 't', 'text'])",
-        "id": { ".validate": "newData.isString() && newData.val() === $updateId" },
-        "t": { ".validate": "newData.isNumber()" },
-        "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200" },
-        "$other": { ".validate": false }
+        "id": {
+          ".validate": "newData.isString() && newData.val() === $updateId"
+        },
+        "t": {
+          ".validate": "newData.isNumber()"
+        },
+        "text": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "hiddenBuiltinUpdates": {
@@ -132,13 +201,27 @@
         "manifest": {
           ".write": "auth != null && auth.uid === $uid",
           ".validate": "newData.hasChildren(['count', 'encodedBytes', 'originalBytes', 'compressed', 'updatedAt', 'format']) && newData.child('count').val() <= 78 && newData.child('count').val() >= 1 && newData.child('encodedBytes').val() <= 20447232 && newData.child('encodedBytes').val() + root.child('profiles').child($uid).child('avatarB64').val().length <= 20971520 && newData.child('encodedBytes').val() >= 1 && newData.child('format').val() === 'html-viewer-data'",
-          "count": { ".validate": "newData.isNumber() && newData.val() <= 78 && newData.val() >= 1" },
-          "encodedBytes": { ".validate": "newData.isNumber() && newData.val() <= 20447232 && newData.val() >= 1" },
-          "originalBytes": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-          "compressed": { ".validate": "newData.isBoolean()" },
-          "updatedAt": { ".validate": "newData.isNumber()" },
-          "format": { ".validate": "newData.val() === 'html-viewer-data'" },
-          "$other": { ".validate": false }
+          "count": {
+            ".validate": "newData.isNumber() && newData.val() <= 78 && newData.val() >= 1"
+          },
+          "encodedBytes": {
+            ".validate": "newData.isNumber() && newData.val() <= 20447232 && newData.val() >= 1"
+          },
+          "originalBytes": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "compressed": {
+            ".validate": "newData.isBoolean()"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "format": {
+            ".validate": "newData.val() === 'html-viewer-data'"
+          },
+          "$other": {
+            ".validate": false
+          }
         },
         "chunks": {
           "$chunkId": {
