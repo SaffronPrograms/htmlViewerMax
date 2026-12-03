@@ -921,17 +921,16 @@
     });
   };
 
-  var localPing = api.ping;
   api.ping = function (game, name, knownUpdateSig) {
     return run(function (ctx) {
       return updatePresence(ctx, game, name).then(function () {
-        return ctx.db.ref(PRESENCE_PATH).once('value');
-      }).then(function (snapshot) {
-        var result = typeof localPing === 'function'
-          ? localPing.call(api, game, name, knownUpdateSig)
-          : {};
-        result = result && typeof result === 'object' ? result : {};
-        result.online = readPresence(snapshot);
+        return Promise.all([
+          ctx.db.ref(PRESENCE_PATH).once('value'),
+          api.getUpdates()
+        ]);
+      }).then(function (results) {
+        var result = results[1] || {};
+        result.online = readPresence(results[0]);
         result.role = 'user';
         return result;
       });
