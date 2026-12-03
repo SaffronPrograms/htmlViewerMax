@@ -207,13 +207,14 @@
     var ref = ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username));
     return ref.once('value').then(function (snapshot) {
       var existing = snapshot.val();
-      if (existing === uid) return;
-      if (existing) throw new Error('That username is already registered.');
+      if (existing === uid) return false;
+      if (existing) throw new Error('That username is already registered. Sign in to the existing account instead.');
       return ref.transaction(function (current) {
         if (current && current !== uid) return;
         return uid;
       }, undefined, false).then(function (result) {
-        if (!result.committed) throw new Error('That username is already registered.');
+        if (!result.committed) throw new Error('That username is already registered. Sign in to the existing account instead.');
+        return true;
       });
     });
   }
@@ -225,15 +226,18 @@
       throw new Error('Passwords must be at least 8 characters long.');
     }
     var auth = ctx.auth;
-    var credential = firebase.auth.EmailAuthProvider.credential(accountEmail(username, emailAddress), password);
+    var resolvedEmail = accountEmail(username, emailAddress);
+    var credential = firebase.auth.EmailAuthProvider.credential(resolvedEmail, password);
     var current = auth.currentUser;
     var create = current && current.isAnonymous
       ? current.linkWithCredential(credential)
-      : auth.createUserWithEmailAndPassword(accountEmail(username), password);
+      : auth.createUserWithEmailAndPassword(resolvedEmail, password);
 
     return create.then(function (result) {
       var user = result.user;
-      return ensureAccountName(ctx, user.uid, username).then(function () {
+      var claimedName = false;
+      return ensureAccountName(ctx, user.uid, username).then(function (createdClaim) {
+        claimedName = createdClaim === true;
         return ctx.db.ref(PROFILES_PATH + '/' + user.uid).update({
           username: username,
           description: '',
@@ -255,7 +259,13 @@
           });
         });
       }).catch(function (err) {
-        return ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username)).remove().catch(function () {}).then(function () {
+        var cleanupIndex = Promise.resolve();
+        if (claimedName) {
+          cleanupIndex = ctx.db.ref(ACCOUNT_NAMES_PATH + '/' + usernameKey(username)).once('value').then(function (snapshot) {
+            if (snapshot.val() === user.uid) return snapshot.ref.remove();
+          }).catch(function () {});
+        }
+        return cleanupIndex.then(function () {
           if (user && user.isAnonymous === false) return user.delete().catch(function () {});
         }).then(function () { throw err; });
       });
@@ -266,8 +276,26 @@
     username = cleanUsername(username);
     password = String(password || '');
     if (!password) throw new Error('Enter your password.');
-    return ctx.auth.signInWithEmailAndPassword(accountEmail(username, emailAddress), password)
-      .then(function (result) { return accountProfile(ctx, result.user); });
+    var email = accountEmail(username, emailAddress);
+    return ctx.auth.signInWithEmailAndPassword(email, password).then(function (result) {
+      return accountProfile(ctx, result.user);
+    }).catch(function (err) {
+      // Upgrade older Garfield accounts that were created before the email field existed.
+      if (username !== 'garfield' || !err || (err.code !== 'auth/user-not-found' && err.code !== 'auth/invalid-credential')) {
+        throw err;
+      }
+      var legacyEmail = username + '@chatroom-b558b.firebaseapp.com';
+      return ctx.auth.signInWithEmailAndPassword(legacyEmail, password).then(function (result) {
+        var user = result.user;
+        return user.updateEmail(email).then(function () {
+          return user.sendEmailVerification();
+        }).then(function () {
+          return accountProfile(ctx, user);
+        }).catch(function (migrationError) {
+          throw new Error('The older Garfield account signed in, but its email could not be updated. ' + (migrationError.message || 'Try again or contact the project owner.'));
+        });
+      });
+    });
   }
 
   function userDataRef(ctx) {
