@@ -484,9 +484,20 @@
         : { role: 'user', sig: sig, more: more, msgs: messages, warn: '' };
       var ids = Array.from(new Set(messages.map(function (m) { return m.uid; }).filter(Boolean)));
       return Promise.all(ids.map(function (uid) {
-        return ctx.db.ref(PROFILES_PATH + '/' + uid).once('value').then(function (profileSnap) {
+        return Promise.all([
+          ctx.db.ref(PROFILES_PATH + '/' + uid).once('value'),
+          ctx.db.ref(ROLES_PATH + '/' + uid).once('value')
+        ]).then(function (snaps) {
+          var profile = snaps[0].val() || {};
+          var roleData = snaps[1].val() || {};
           result.profiles = result.profiles || {};
-          result.profiles[uid] = profileSnap.val() || {};
+          result.profiles[uid] = profile;
+          messages.forEach(function (message) {
+            if (message.uid === uid) {
+              message.r = uid === OWNER_UID && OWNER_UID ? 'owner' :
+                (roleData.role === 'moderator' ? 'moderator' : '');
+            }
+          });
         });
       })).then(function () { return result; });
     });
@@ -506,7 +517,17 @@
   }
 
   api.getMe = function () {
-    return run(function (ctx) { return accountProfile(ctx, ctx.auth.currentUser); });
+    return run(function (ctx) {
+      return accountProfile(ctx, ctx.auth.currentUser).then(function (profile) {
+        if (!profile.signedIn || !profile.chatName) return profile;
+        return claimName(ctx, profile.chatName, '').then(function () {
+          return profile;
+        }).catch(function () {
+          profile.chatName = '';
+          return profile;
+        });
+      });
+    });
   };
 
   api.registerAccount = function (username, password) {
@@ -519,8 +540,7 @@
 
   api.signOutAccount = function () {
     return run(function (ctx) {
-      return ctx.auth.signOut().then(function () { return ctx.auth.signInAnonymously(); })
-        .then(function () { return { ok: true }; });
+      return ctx.auth.signOut().then(function () { return { ok: true }; });
     });
   };
 
