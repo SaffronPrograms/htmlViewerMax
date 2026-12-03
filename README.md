@@ -4,7 +4,7 @@ GitHub Pages edition of HTML Viewer.
 
 ## Chat backend: Firebase
 
-The viewer requires a player account using **Firebase Authentication (Email/Password)** and **Firebase Realtime Database**. Players register and sign in using a username and password; no Google sign-in or real email address is required. Chat display names are separate from account usernames. Data Management stays accessible while signed out so players can create an account or log in.
+The viewer requires a player account using **Firebase Authentication (Email/Password)** and **Firebase Realtime Database**. Players register and sign in using a username and password; no Google sign-in or real email address is required for regular accounts. Chat automatically uses the signed-in account and does not display sender names. Data Management stays accessible while signed out so players can create an account or log in.
 
 ### One-time Firebase setup
 
@@ -14,16 +14,15 @@ The viewer requires a player account using **Firebase Authentication (Email/Pass
 4. In **Build → Realtime Database**, create a database.
 5. Open the Realtime Database **Rules** tab and publish the contents of `database.rules.json`.
 
-After enabling Email/Password sign-in and publishing the rules, reload the GitHub Pages site, open Data Management, create an account, and then join chat. The menu's **Online** panel lists active chat names. A visitor is removed automatically when their database connection disconnects. Chat names are reserved case-insensitively in the `chatNames` node; visitors can change their name only to one that is not already reserved. Changing a name releases the previous name.
+After enabling Email/Password sign-in and publishing the rules, reload the GitHub Pages site, open Data Management, create an account or sign in, then open Chat. Chat joins automatically under the signed-in account. The menu's **Online** panel lists active account names. A visitor is removed automatically when their database connection disconnects.
 
 ### Data and security notes
 
 - Firebase web-app config values are public by design; Realtime Database Security Rules protect the data. Never put service-account keys or Admin SDK credentials in this repository.
-- The database rules require Firebase authentication, limit chat reads to the latest 60 messages per query, and restrict chat editing, deletion, bans, and moderator assignment to authorized staff. Public chat records contain a chat alias, not an email address; sender aliases are not displayed beside messages.
+- The database rules require Firebase authentication, limit chat reads to the latest 60 messages per query, and restrict chat editing, deletion, bans, and moderator assignment to authorized staff. Chat does not display sender usernames or aliases; account identity is used internally for moderation.
 - Presence is stored separately for each browser-tab connection. Signed-in users can read the online list, but each account can only write its own presence records. The People page lists registered account names, public profile details, and online status. Firebase removes a connection record on disconnect.
-- Chat-name reservations are stored at `chatNames/<normalized-name>`. Reservation is atomic, case-insensitive, and tied to the signed-in Firebase account UID. A player can update or release only their own reservation.
 - Chat pictures are compressed in the browser, limited to approximately 300 KB, and stored as Base64 in Realtime Database. They do not use Firebase Storage.
-- Chat names are saved separately for each account in the current browser's local storage. Firebase Authentication stores the signed-in account session for that browser. Signing out returns the viewer to Data Management.
+- Chat joins automatically as the signed-in account; no separate chat name or local chat-name setting is used. Firebase Authentication stores the signed-in account session for that browser. Signing out returns the viewer to Data Management.
 - Existing history in the old Apps Script spreadsheet is **not automatically copied**. The Firebase chat history remains in the Realtime Database.
 - Owners can appoint moderators by account username. Moderators can manage chat messages and user bans; only the owner can appoint or remove moderators.
 - The old Cloudflare Worker and Apps Script endpoints are retired.
