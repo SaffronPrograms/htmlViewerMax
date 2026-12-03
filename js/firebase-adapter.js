@@ -11,7 +11,6 @@
   var CHAT_PATH = 'chatMessages';
   var IMAGE_PATH = 'chatImages';
   var PRESENCE_PATH = 'presence';
-  var CHAT_NAMES_PATH = 'chatNames';
   var PROFILES_PATH = 'profiles';
   var ACCOUNT_NAMES_PATH = 'accountNames';
   var ROLES_PATH = 'roles';
@@ -19,6 +18,7 @@
   var BANS_PATH = 'bans';
   var FEATURED_PATH = 'featuredLinks';
   var UPDATES_PATH = 'siteUpdates';
+  var HIDDEN_BUILTIN_UPDATES_PATH = 'hiddenBuiltinUpdates';
   var OWNER_UID = String(CONFIG.ownerUid || '');
   var ownerUidPromise = null;
   var USER_DATA_LIMIT = 20 * 1024 * 1024;
@@ -62,7 +62,7 @@
       return new Error('Firebase rejected this website domain. Add saffronprograms.github.io in Authentication > Settings > Authorized domains.');
     }
     if (code === 'database/permission-denied' || /permission_denied|permission denied/i.test(err && err.message || '')) {
-      return new Error('Firebase blocked access to chat data. Publish the latest database.rules.json in Firebase Realtime Database → Rules. The presence section must allow authenticated reads, and chatNames must allow each user to claim a name.');
+      return new Error('Firebase blocked access to chat data. Publish the latest database.rules.json in Firebase Realtime Database → Rules and check the profile, presence, chat and moderation permissions.');
     }
     return new Error(err && err.message ? err.message : 'Firebase request failed. Check the Firebase project settings and try again.');
   }
@@ -190,7 +190,6 @@
         description: cleanText(data.description, 160),
         avatarB64: typeof data.avatarB64 === 'string' ? data.avatarB64 : '',
         avatarMime: data.avatarMime || '',
-        chatName: cleanText(data.chatName || data.username, 20),
         notifyChat: data.notifyChat === true,
         emailVerified: user.emailVerified === true,
         role: role,
@@ -264,7 +263,6 @@
           avatarB64: '',
           avatarMime: '',
           notifyChat: false,
-          chatName: username,
           createdAt: firebase.database.ServerValue.TIMESTAMP
         });
       }).then(function () {
@@ -311,7 +309,6 @@
             avatarB64: '',
             avatarMime: '',
             notifyChat: false,
-            chatName: username,
             createdAt: firebase.database.ServerValue.TIMESTAMP
           }).then(function () {
             if (user.emailVerified) return accountProfile(ctx, user);
@@ -344,59 +341,15 @@
     return ctx.db.ref(USER_DATA_PATH + '/' + authenticatedUser(ctx).uid);
   }
 
-  function nameKey(name) {
-    // Lowercase encoding makes matching case-insensitive and keeps Firebase path keys safe.
-    return encodeURIComponent(cleanText(name, 20).toLowerCase()).replace(/\./g, '%2E');
-  }
-
-  function claimName(ctx, name, previousName) {
+  function updatePresence(ctx, game) {
     var user = authenticatedUser(ctx);
-    name = cleanText(name, 20);
-    previousName = cleanText(previousName, 20);
-    if (!name) return Promise.reject(new Error('Enter a chat name first.'));
-
-    var nextKey = nameKey(name);
-    var nextRef = ctx.db.ref(CHAT_NAMES_PATH + '/' + nextKey);
-    return nextRef.transaction(function (current) {
-      if (current && current.uid !== user.uid) return;
-      return { uid: user.uid, name: name };
-    }, undefined, false).then(function (result) {
-      if (!result.committed) {
-        throw new Error('That chat name is already taken. Please choose another.');
-      }
-
-      var previousKey = previousName ? nameKey(previousName) : '';
-      if (!previousKey || previousKey === nextKey) return { name: name };
-
-      var previousRef = ctx.db.ref(CHAT_NAMES_PATH + '/' + previousKey);
-      return previousRef.once('value').then(function (snapshot) {
-        var existing = snapshot.val();
-        if (!existing || existing.uid !== user.uid) return { name: name };
-        return previousRef.remove().then(function () { return { name: name }; });
-      }).catch(function (err) {
-        // Roll back the new reservation if the old reservation could not be released.
-        return nextRef.once('value').then(function (snapshot) {
-          var current = snapshot.val();
-          if (current && current.uid === user.uid) return nextRef.remove();
-        }).catch(function () {}).then(function () { throw err; });
-      });
-    });
-  }
-
-  // Each tab owns a separate presence connection. Firebase removes that connection
-  // automatically after the tab/browser loses its database connection.
-  function updatePresence(ctx, game, name) {
-    var user = authenticatedUser(ctx);
-    name = cleanText(name, 20);
     game = cleanText(game, 80);
-    if (!name) return Promise.resolve();
-
-    return ctx.db.ref(CHAT_NAMES_PATH + '/' + nameKey(name)).once('value').then(function (snapshot) {
-      var claim = snapshot.val();
-      if (!claim || claim.uid !== user.uid || claim.name !== name) {
-        throw new Error('Your chat name is not reserved to this session. Rejoin chat or choose another name.');
+    return ctx.db.ref(PROFILES_PATH + '/' + user.uid + '/username').once('value').then(function (snapshot) {
+      var username = cleanText(snapshot.val(), 20);
+      if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+        throw new Error('Your account profile is missing a valid username. Sign out and back in.');
       }
-      return publishPresence(ctx, user, game, name);
+      return publishPresence(ctx, user, game, username);
     });
   }
 
@@ -431,7 +384,7 @@
         session.ref.onDisconnect().remove().then(function () {
           return session.ref.set({
             name: session.name,
-            nameKey: nameKey(session.name),
+            nameKey: session.name,
             game: session.game,
             lastChanged: firebase.database.ServerValue.TIMESTAMP
           });
@@ -462,7 +415,7 @@
     if (session.connected && changed) {
       return session.ref.update({
         name: name,
-        nameKey: nameKey(name),
+        nameKey: name,
         game: game,
         lastChanged: firebase.database.ServerValue.TIMESTAMP
       }).catch(function (err) {
@@ -511,10 +464,8 @@
 
   function normalizeMessage(row) {
     var id = Number(row && row.id) || 0;
-    var username = cleanText(row && row.u, 20);
-    var email = ''; // Never expose account email addresses in public chat messages.
     var message = String(row && row.m || '').slice(0, 300);
-    return id && username ? { id: id, uid: String(row && row.uid || ''), u: username, e: email, m: message, ed: row.ed ? 1 : 0, r: '' } : null;
+    return id ? { id: id, uid: String(row && row.uid || ''), m: message, ed: row.ed ? 1 : 0, r: '' } : null;
   }
 
   function readMessages(snapshot) {
@@ -529,41 +480,39 @@
 
   function messageSignature(messages) {
     return hashString(messages.map(function (m) {
-      return m.id + (m.ed ? '*' : '') + m.u + '\u0001' + m.m + '\u0001' + m.e;
+      return m.id + (m.ed ? '*' : '') + '\u0001' + m.m;
     }).join('\u0002'));
   }
 
-  function appendMessage(ctx, username, message, allowImageToken) {
+  function appendMessage(ctx, message, allowImageToken) {
     var user = authenticatedUser(ctx);
-    username = cleanText(username, 20);
     message = cleanText(message, 300);
 
-    if (!username) return Promise.reject(new Error('Choose a chat name first.'));
     if (!message) return Promise.reject(new Error('Write a message first.'));
     if (!allowImageToken && /^\[\[i:[a-z0-9]{10,16}\]\]$/i.test(message)) {
       return Promise.reject(new Error('Pictures must be sent using the picture button.'));
     }
 
     return Promise.all([
-      ctx.db.ref(CHAT_NAMES_PATH + '/' + nameKey(username)).once('value'),
+      ctx.db.ref(PROFILES_PATH + '/' + user.uid + '/username').once('value'),
       ctx.db.ref(BANS_PATH + '/' + user.uid).once('value')
     ]).then(function (snaps) {
-      var claim = snaps[0].val();
+      var username = cleanText(snaps[0].val(), 20);
       var ban = snaps[1].val();
-      if (!claim || claim.uid !== user.uid || claim.name !== username) {
-        throw new Error('Your chat name is not reserved to this account. Rejoin chat before posting.');
+      if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+        throw new Error('Your account profile is missing a valid username. Sign out and back in.');
       }
       if (ban && (!ban.until || Number(ban.until) > Date.now())) throw new Error('You are banned from chat.');
-      return serverTime(ctx.db);
-    }).then(function (id) {
-      return ctx.db.ref(CHAT_PATH).push().set({
-        id: id,
-        uid: user.uid,
-        u: username,
-        e: '',
-        m: message,
-        ed: 0,
-        r: ''
+      return serverTime(ctx.db).then(function (id) {
+        return ctx.db.ref(CHAT_PATH).push().set({
+          id: id,
+          uid: user.uid,
+          u: username,
+          e: '',
+          m: message,
+          ed: 0,
+          r: ''
+        });
       });
     });
   }
@@ -624,11 +573,8 @@
       return reload.then(function () {
         return accountProfile(ctx, user);
       }).then(function (profile) {
-        if (!profile.signedIn || !profile.chatName) return profile;
-        return claimName(ctx, profile.chatName, '').then(function () {
-          return profile;
-        }).catch(function () {
-          profile.chatName = '';
+        if (!profile.signedIn) return profile;
+        return ctx.db.ref(PROFILES_PATH + '/' + user.uid + '/chatName').remove().catch(function () {}).then(function () {
           return profile;
         });
       });
@@ -808,16 +754,6 @@
         };
         ref.on('child_added', handler);
         return function () { ref.off('child_added', handler); };
-      });
-    });
-  };
-
-  api.claimChatName = function (name, previousName) {
-    return run(function (ctx) {
-      var user = authenticatedUser(ctx);
-      return claimName(ctx, name, previousName || '').then(function (result) {
-        return ctx.db.ref(PROFILES_PATH + '/' + user.uid).update({ chatName: cleanText(name, 20) })
-          .then(function () { return result; });
       });
     });
   };
@@ -1020,13 +956,17 @@
         var localSig = hashString(JSON.stringify(staticUpdates));
         return { usig: localSig, updates: staticUpdates };
       }
-      return ctx.db.ref(UPDATES_PATH).once('value').then(function (snapshot) {
-        var remote = [];
-        snapshot.forEach(function (child) {
+      return Promise.all([
+        ctx.db.ref(UPDATES_PATH).once('value'),
+        ctx.db.ref(HIDDEN_BUILTIN_UPDATES_PATH).once('value')
+      ]).then(function (snaps) {
+        var remote = [], hidden = snaps[1].val() || {};
+        snaps[0].forEach(function (child) {
           var item = child.val() || {};
           if (item.text) remote.push({ id: child.key, t: Number(item.t) || 0, text: cleanText(item.text, 200), builtin: false });
         });
-        var updates = staticUpdates.concat(remote).sort(function (x, y) { return y.t - x.t; });
+        var visibleStatic = staticUpdates.filter(function (item) { return hidden[String(item.id)] !== true; });
+        var updates = visibleStatic.concat(remote).sort(function (x, y) { return y.t - x.t; });
         return { usig: hashString(JSON.stringify(updates)), updates: updates };
       });
     });
@@ -1044,10 +984,15 @@
     });
   };
 
-  api.deleteUpdate = function (id) {
+  api.deleteUpdate = function (id, isBuiltin) {
     return run(function (ctx) {
       return requireRole(ctx, true).then(function () {
-        return ctx.db.ref(UPDATES_PATH + '/' + id).remove().then(function () { return api.getUpdates(); });
+        id = String(id || '');
+        if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new Error('Choose a valid update first.');
+        var ref = isBuiltin
+          ? ctx.db.ref(HIDDEN_BUILTIN_UPDATES_PATH + '/' + id)
+          : ctx.db.ref(UPDATES_PATH + '/' + id);
+        return (isBuiltin ? ref.set(true) : ref.remove()).then(function () { return api.getUpdates(); });
       });
     });
   };
@@ -1091,9 +1036,9 @@
     });
   };
 
-  api.ping = function (game, name, knownUpdateSig) {
+  api.ping = function (game, knownUpdateSig) {
     return run(function (ctx) {
-      return updatePresence(ctx, game, name).then(function () {
+      return updatePresence(ctx, game).then(function () {
         return Promise.all([
           ctx.db.ref(PRESENCE_PATH).once('value'),
           api.getUpdates()
@@ -1118,9 +1063,9 @@
     return run(function (ctx) { return getLatestChat(ctx, signature || ''); });
   };
 
-  api.postChat = function (name, message) {
+  api.postChat = function (message) {
     return run(function (ctx) {
-      return appendMessage(ctx, name, message, false).then(function () { return getLatestChat(ctx, ''); });
+      return appendMessage(ctx, message, false).then(function () { return getLatestChat(ctx, ''); });
     });
   };
 
@@ -1136,7 +1081,7 @@
     });
   };
 
-  api.postImage = function (name, id, b64) {
+  api.postImage = function (id, b64) {
     return run(function (ctx) {
       var user = authenticatedUser(ctx);
       id = String(id || '');
@@ -1152,7 +1097,7 @@
       var imageRef = ctx.db.ref(IMAGE_PATH + '/' + id);
       return imageRef.set({ uid: user.uid, mime: mime, b64: b64 }).then(function () {
         // The marker is intentionally allowed here; ordinary text messages cannot forge an image marker.
-        return appendMessage(ctx, name, '[[i:' + id + ']]', true).catch(function (err) {
+        return appendMessage(ctx, '[[i:' + id + ']]', true).catch(function (err) {
           return imageRef.remove().catch(function () {}).then(function () { throw err; });
         });
       }).then(function () { return getLatestChat(ctx, ''); });
