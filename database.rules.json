@@ -2,18 +2,50 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "accountNames": {
+      ".read": "auth != null",
+      "$username": {
+        ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))",
+        ".validate": "newData.isString() && newData.val() === auth.uid"
+      }
+    },
+    "profiles": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['username', 'description', 'avatarB64', 'avatarMime', 'chatName', 'notifyChat'])",
+        "username": { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_]{3,20}$/)" },
+        "description": { ".validate": "newData.isString() && newData.val().length <= 160" },
+        "avatarB64": { ".validate": "newData.isString() && newData.val().length <= 200000" },
+        "avatarMime": { ".validate": "newData.isString() && (newData.val() === '' || newData.val() === 'image/jpeg')" },
+        "chatName": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+        "notifyChat": { ".validate": "newData.isBoolean()" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+    "roles": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === '__GARFIELD_UID__'",
+        ".validate": "newData.hasChildren(['role', 'username'])",
+        "role": { ".validate": "newData.val() === 'moderator'" },
+        "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+        "$other": { ".validate": false }
+      }
+    },
     "chatMessages": {
-      ".read": "auth != null && query.orderByChild === 'id' && query.limitToLast != null && query.limitToLast <= 60",
+      ".read": "auth != null && (!root.child('bans').child(auth.uid).exists() || (root.child('bans').child(auth.uid).child('until').val() > 0 && root.child('bans').child(auth.uid).child('until').val() <= now))",
       ".indexOn": ["id"],
       "$messageId": {
-        ".write": "auth != null && !data.exists() && newData.child('uid').val() === auth.uid",
+        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && !root.child('bans').child(auth.uid).exists()) || (data.exists() && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')))",
         ".validate": "newData.hasChildren(['id', 'uid', 'u', 'e', 'm'])",
         "id": { ".validate": "newData.isNumber() && newData.val() >= now - 300000 && newData.val() <= now + 30000" },
-        "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
+        "uid": { ".validate": "newData.isString() && (newData.val() === auth.uid || (data.exists() && newData.val() === data.val()))" },
         "u": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
         "e": { ".validate": "newData.isString() && newData.val().length === 0" },
         "m": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300" },
-        "ed": { ".validate": "newData.isNumber() && newData.val() === 0" },
+        "ed": { ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 1)" },
         "r": { ".validate": "newData.isString() && newData.val().length === 0" },
         "$other": { ".validate": false }
       }
@@ -51,6 +83,39 @@
         "uid": { ".validate": "newData.isString() && newData.val() === auth.uid" },
         "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
         "$other": { ".validate": false }
+      }
+    },
+    "bans": {
+      ".read": "auth != null && (auth.uid === '__GARFIELD_UID__' || root.child('roles').child(auth.uid).child('role').val() === 'moderator')",
+      "$uid": {
+        ".write": "auth != null && (auth.uid === '__GARFIELD_UID__' || (root.child('roles').child(auth.uid).child('role').val() === 'moderator' && root.child('roles').child($uid).child('role').val() !== 'moderator' && $uid !== '__GARFIELD_UID__'))",
+        ".validate": "newData.hasChildren(['username', 'until', 'by'])",
+        "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+        "until": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
+        "$other": { ".validate": false }
+      }
+    },
+    "userData": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "manifest": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['count', 'encodedBytes', 'originalBytes', 'compressed', 'updatedAt', 'format']) && newData.child('count').val() <= 78 && newData.child('count').val() >= 1 && newData.child('encodedBytes').val() <= 20447232 && newData.child('encodedBytes').val() >= 1 && newData.child('format').val() === 'html-viewer-data'",
+          "count": { ".validate": "newData.isNumber() && newData.val() <= 78 && newData.val() >= 1" },
+          "encodedBytes": { ".validate": "newData.isNumber() && newData.val() <= 20447232 && newData.val() >= 1" },
+          "originalBytes": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "compressed": { ".validate": "newData.isBoolean()" },
+          "updatedAt": { ".validate": "newData.isNumber()" },
+          "format": { ".validate": "newData.val() === 'html-viewer-data'" },
+          "$other": { ".validate": false }
+        },
+        "chunks": {
+          "$chunkId": {
+            ".write": "auth != null && auth.uid === $uid && $chunkId.matches(/^(00|01|02|03|04|05|06|07|08|09|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77)$/)",
+            ".validate": "newData.isString() && newData.val().length <= 262144 && newData.val().matches(/^[A-Za-z0-9+/]+=*$/)"
+          }
+        }
       }
     }
   }
