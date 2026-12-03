@@ -278,7 +278,29 @@
     if (!password) throw new Error('Enter your password.');
     var email = accountEmail(username, emailAddress);
     return ctx.auth.signInWithEmailAndPassword(email, password).then(function (result) {
-      return accountProfile(ctx, result.user);
+      var user = result.user;
+      if (username !== 'garfield') return accountProfile(ctx, user);
+      return ensureAccountName(ctx, user.uid, username).then(function () {
+        var profileRef = ctx.db.ref(PROFILES_PATH + '/' + user.uid);
+        return profileRef.once('value').then(function (snapshot) {
+          var profile = snapshot.val();
+          if (profile && profile.username) return accountProfile(ctx, user);
+          return profileRef.update({
+            username: username,
+            description: '',
+            avatarB64: '',
+            avatarMime: '',
+            notifyChat: false,
+            chatName: username,
+            createdAt: firebase.database.ServerValue.TIMESTAMP
+          }).then(function () {
+            if (user.emailVerified) return accountProfile(ctx, user);
+            return user.sendEmailVerification().catch(function () {}).then(function () {
+              return accountProfile(ctx, user);
+            });
+          });
+        });
+      });
     }).catch(function (err) {
       // Upgrade older Garfield accounts that were created before the email field existed.
       if (username !== 'garfield' || !err || (err.code !== 'auth/user-not-found' && err.code !== 'auth/invalid-credential')) {
